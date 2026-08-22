@@ -1,14 +1,18 @@
-// Service worker: message router for the popup page.
+// Service worker: message router for the side panel page.
 // Heavy work (fetch/classify/execute) lives in dedicated modules.
 
 import { loadConfig } from '../shared/config.js';
 import { buildPlan } from './organizer.js';
 import { executePlan } from './executor.js';
-
 chrome.runtime.onInstalled.addListener(() => {
   // Warm defaults so options page reads real values on first open.
   loadConfig().catch(() => {});
 });
+
+// Toolbar icon click opens the side panel directly.
+chrome.sidePanel
+  .setPanelBehavior({ openPanelOnActionClick: true })
+  .catch((err) => console.error('setPanelBehavior failed:', err));
 
 const handlers = {
   ping: () => ({ ok: true }),

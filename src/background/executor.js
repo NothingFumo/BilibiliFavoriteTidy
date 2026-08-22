@@ -29,19 +29,24 @@ export async function executePlan(plan) {
     }
     g.items.push(a);
   }
-
   const results = [];
+  const chunks = [];
   for (const g of groups.values()) {
-    for (let i = 0; i < g.items.length; i += CHUNK) {
-      const chunk = g.items.slice(i, i + CHUNK);
-      try {
-        if (g.kind === 'mv') await moveResources(g.src, g.dst, mid, chunk.map((a) => ({ id: a.entry.id })), cookies);
-        else await removeResources(g.src, chunk.map((a) => ({ id: a.entry.id })), cookies);
-        results.push(...chunk.map((a) => ({ ...a, ok: true })));
-      } catch (err) {
-        results.push(...chunk.map((a) => ({ ...a, ok: false, error: String(err.message || err) })));
-      }
+    for (let i = 0; i < g.items.length; i += CHUNK) chunks.push({ g, items: g.items.slice(i, i + CHUNK) });
+  }
+  const total = chunks.length;
+  let done = 0;
+  for (const { g, items } of chunks) {
+    const chunk = items;
+    try {
+      if (g.kind === 'mv') await moveResources(g.src, g.dst, mid, chunk.map((a) => ({ id: a.entry.id })), cookies);
+      else await removeResources(g.src, chunk.map((a) => ({ id: a.entry.id })), cookies);
+      results.push(...chunk.map((a) => ({ ...a, ok: true })));
+    } catch (err) {
+      results.push(...chunk.map((a) => ({ ...a, ok: false, error: String(err.message || err) })));
     }
+    done += 1;
+    chrome.runtime.sendMessage({ type: 'execProgress', done, total }).catch(() => {});
   }
   return { results, createdFolderIds: created };
 }

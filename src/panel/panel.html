@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>BilibiliFavoriteTidy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --accent: #fb7299;
+      --border: #8884;
+      --muted: #888;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, "Microsoft YaHei", sans-serif;
+      margin: 0; height: 100vh;
+      display: flex; flex-direction: column;
+      font-size: 13px; line-height: 1.45;
+    }
+    header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    h1 { font-size: 14px; margin: 0 auto 0 0; }
+    button {
+      padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer;
+      font-size: 12.5px;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.05); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #fff; }
+    button.ghost { background: transparent; color: inherit; }
+
+    #view-select, #view-plan { flex: 1; overflow-y: auto; padding: 10px 12px; }
+
+    .folder { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+    #folders { margin-top: 6px; }
+
+    #summary { color: var(--muted); font-size: 12px; }
+    #status {
+      padding: 6px 12px; min-height: 16px; font-size: 12px;
+      color: var(--muted); flex-shrink: 0;
+    }
+    #progress { font-variant-numeric: tabular-nums; }
+
+    /* 计划卡片流 */
+    .card {
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; margin-bottom: 8px;
+    }
+    .card .title-row { display: flex; justify-content: space-between; gap: 8px; }
+    .card a { color: inherit; text-decoration: none; font-weight: 500;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card a:hover { text-decoration: underline; }
+    .conf { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--muted); }
+    .card.low { border-color: #d9770688; }
+    .card.low .target { color: #d97706; }
+    .card .target { margin-top: 2px; }
+    .badge {
+      display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px;
+      background: #3b82f633; margin-right: 4px;
+    }
+    .card .reason { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    /* 吸底操作区 */
+    footer {
+      display: flex; gap: 8px; padding: 10px 12px;
+      border-top: 1px solid var(--border); flex-shrink: 0; background: Canvas;
+    }
+    footer .spacer { flex: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BilibiliFavoriteTidy</h1>
+    <button id="settings" class="ghost">设置</button>
+  </header>
+
+  <!-- 第一步：选择源夹 -->
+  <section id="view-select">
+    <div>选择要整理的源夹（默认收藏夹为主）</div>
+    <div id="folders">加载收藏夹中…</div>
+  </section>
+
+  <!-- 第二步：计划卡片流 -->
+  <section id="view-plan" hidden></section>
+
+  <div id="status"></div>
+
+  <footer>
+    <button id="back" class="ghost" hidden>返回</button>
+    <span class="spacer"></span>
+    <span id="summary"></span>
+    <button id="scan" class="primary" disabled>分析并生成预览</button>
+    <button id="execute" class="primary" disabled hidden>确认执行</button>
+  </footer>
+
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
