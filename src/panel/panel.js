@@ -125,7 +125,11 @@ $('scan').addEventListener('click', async () => {
   setBusy(true);
   const prog = (msg) => {
     if (msg?.type === 'classifyProgress') setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
-    if (msg?.type === 'execProgress') setStatus(`执行移动中 ${msg.done}/${msg.total} 批…`);
+    if (msg?.type === 'execPhase') setStatus('开始逐条移动…');
+    if (msg?.type === 'execProgress') {
+      const cur = msg.current ? `：${msg.current.title} → ${msg.current.to}` : '';
+      setStatus(`逐条移动 ${msg.done}/${msg.total}${cur}`);
+    }
   };
   chrome.runtime.onMessage.addListener(prog);
   try {

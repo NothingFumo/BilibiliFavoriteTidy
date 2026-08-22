@@ -1,9 +1,8 @@
-// Executes a confirmed plan: create missing folders, then move/remove in chunks.
-// Chunk size follows bilibili batch limits (move/copy accept ~20 resources).
+// Executes a plan entry-by-entry: one moveResources call per item (挨个操作).
+// Slower than batched moves but each favorite is an independent transaction —
+// a failure affects exactly one entry, never a chunk of 20.
 
-import { createFolder, moveResources, removeResources } from './bilibili-favorites.js';
-
-const CHUNK = 20;
+import { createFolder, moveResources } from './bilibili-favorites.js';
 
 export async function executePlan(plan) {
   const { cookies, mid } = plan;
@@ -17,43 +16,32 @@ export async function executePlan(plan) {
       createErrors[title] = String(err.message || err);
     }
   }
+  chrome.runtime.sendMessage({ type: 'execPhase', phase: 'move' }).catch(() => {});
 
-  // Group actions per (src, dst) pair; entries already in target are no-ops.
-  const groups = new Map();
-  const results = [];
-  for (const a of plan.actions) {
-    // Target folder failed to create: record the action as failed, keep going.
-    if (!a.toFolderTitle) continue; // stays in place
-    if (!a.toFolderId && !created[a.toFolderTitle]) {
-      results.push({ ...a, ok: false, error: `新建收藏夹失败: ${createErrors[a.toFolderTitle] ?? '未知'}` });
-      continue;
-    }
+  const movable = plan.actions.filter((a) => {
+    if (!a.toFolderTitle) return false; // stays in place
+    if (!a.toFolderId && !created[a.toFolderTitle]) return false; // create failed
     const dst = a.toFolderId ?? created[a.toFolderTitle];
-    if (dst === a.entry.fromFolderId) continue;
-    const key = `mv:${a.entry.fromFolderId}:${dst}`;
-    let g = groups.get(key);
-    if (!g) {
-      g = { kind: 'mv', src: a.entry.fromFolderId, dst, items: [] };
-      groups.set(key, g);
-    }
-    g.items.push(a);
-  }
+    return dst !== a.entry.fromFolderId;
+  });
+  const skipped = plan.actions.length - movable.length;
+
   const results = [];
-  const chunks = [];
-  for (const g of groups.values()) {
-    for (let i = 0; i < g.items.length; i += CHUNK) chunks.push({ g, items: g.items.slice(i, i + CHUNK) });
-  }
-  const total = chunks.length;
+  const total = movable.length;
   let done = 0;
-  for (const { g, items: chunk } of chunks) {
+  for (const a of movable) {
+    const dst = a.toFolderId ?? created[a.toFolderTitle];
     try {
-      await moveResources(g.src, g.dst, mid, chunk.map((a) => ({ id: a.entry.id })), cookies);
-      results.push(...chunk.map((a) => ({ ...a, ok: true })));
+      await moveResources(a.entry.fromFolderId, dst, mid, [{ id: a.entry.id }], cookies);
+      results.push({ ...a, ok: true });
     } catch (err) {
-      results.push(...chunk.map((a) => ({ ...a, ok: false, error: String(err.message || err) })));
+      results.push({ ...a, ok: false, error: String(err.message || err) });
     }
     done += 1;
-    chrome.runtime.sendMessage({ type: 'execProgress', done, total }).catch(() => {});
+    chrome.runtime.sendMessage({
+      type: 'execProgress', done, total,
+      current: { title: a.entry.title, to: a.toFolderTitle },
+    }).catch(() => {});
   }
-  return { results, createdFolderIds: created };
+  return { results, createdFolderIds: created, skipped };
 }
