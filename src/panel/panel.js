@@ -116,12 +116,8 @@ $('scan').addEventListener('click', async () => {
   setBusy(true);
   setStatus('正在拉取条目并调用 LLM 分类…（条目多时较慢）');
   try {
+    const resp = await chrome.runtime.sendMessage({ type: 'buildPlan', sourceFolderIds: ids });
     if (!resp.ok) throw new Error(resp.error);
-    const resp = await chrome.runtime.sendMessage({
-      type: 'buildPlan',
-      sourceFolderIds: ids,
-      incremental: $('incremental').checked,
-    });
     renderPlan(resp.plan);
     showView('plan');
     setStatus('');

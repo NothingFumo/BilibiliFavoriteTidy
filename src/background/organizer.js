@@ -8,7 +8,7 @@ import { classifyBatch } from './classifier.js';
 import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
 import { loadConfig } from '../shared/config.js';
 
-export async function buildPlan(sourceFolderIds, { incremental = false } = {}) {
+export async function buildPlan(sourceFolderIds) {
   const cfg = await loadConfig();
   const cookies = await getBilibiliCookies();
   if (!isLoggedIn(cookies)) throw new Error('未检测到 B 站登录态（SESSDATA），请先在浏览器登录 bilibili.com');
@@ -17,16 +17,13 @@ export async function buildPlan(sourceFolderIds, { incremental = false } = {}) {
   const folders = await listOwnFolders(cookies, mid);
   if (!folders.length) throw new Error('未找到任何收藏夹');
 
-  // O5: incremental runs only fetch entries added after the last tidy.
-  const tidyState = await loadTidyState();
-  const sinceMap = new Map(sourceFolderIds.map((id) => [id, incremental ? tidyState[id] : undefined]));
 
   // Entries already sitting in their destination folder are no-ops; dedupe by avid.
   const sourceIds = new Set(sourceFolderIds);
   const seenAvids = new Set();
   const entries = [];
   for (const folderId of sourceFolderIds) {
-    const items = await listFolderContents(folderId, cookies, { sinceTs: sinceMap.get(folderId) });
+    const items = await listFolderContents(folderId, cookies);
     for (const it of items) {
       if (it.attr !== 0 || seenAvids.has(it.id)) continue; // skip dead + duplicates
       seenAvids.add(it.id);
