@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "B 站收藏夹自动分类整理：LLM 依据标题、简介、UP 主等元数据将条目归类到合适的收藏夹，强制预览确认。",
   "minimum_chrome_version": "116",
-  "permissions": ["storage"],
+  "permissions": ["storage", "cookies"],
   "host_permissions": [
     "https://api.bilibili.com/*",
     "https://www.bilibili.com/*"
