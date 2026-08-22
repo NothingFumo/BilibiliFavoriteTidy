@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>BilibiliFavoriteTidy 设置</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: system-ui, "Microsoft YaHei", sans-serif;
+      max-width: 640px; margin: 2rem auto; padding: 0 1rem;
+      line-height: 1.5;
+    }
+    fieldset { border: 1px solid #8884; border-radius: 8px; margin-bottom: 1.25rem; }
+    legend { font-weight: 600; padding: 0 0.4em; }
+    label { display: block; margin-top: 0.75rem; }
+    input[type="text"], input[type="password"], input[type="number"], input[type="url"] {
+      width: 100%; box-sizing: border-box; padding: 6px 8px;
+      border: 1px solid #8886; border-radius: 6px;
+      background: transparent; color: inherit;
+    }
+    .hint { color: #888; font-size: 0.85em; margin-top: 2px; }
+    .row { display: flex; gap: 1rem; }
+    .row > * { flex: 1; }
+    button { margin-top: 1rem; padding: 8px 20px; border-radius: 6px; border: none; cursor: pointer; }
+    #status { margin-left: 12px; }
+  </style>
+</head>
+<body>
+  <h1>BilibiliFavoriteTidy</h1>
+
+  <fieldset id="llm">
+    <legend>LLM 服务（OpenAI 兼容）</legend>
+    <label>Base URL
+      <input type="url" id="llmBaseUrl" placeholder="https://api.deepseek.com/v1" />
+      <div class="hint">DeepSeek / Kimi / GLM / OpenAI 等兼容端点均可。</div>
+    </label>
+    <label>API Key
+      <input type="password" id="llmApiKey" placeholder="sk-..." autocomplete="off" />
+      <div class="hint">仅保存在本机浏览器存储中；标题与简介将发送至该服务。</div>
+    </label>
+    <label>模型名
+      <input type="text" id="llmModel" placeholder="deepseek-chat" />
+    </label>
+  </fieldset>
+
+  <fieldset id="tidy">
+    <legend>整理行为</legend>
+    <div class="row">
+      <label>置信度阈值（低于则留在源夹）
+        <input type="number" id="confidenceThreshold" min="0" max="1" step="0.05" />
+      </label>
+      <label>单次 LLM 批量条目数
+        <input type="number" id="batchSize" min="10" max="80" step="10" />
+      </label>
+    </div>
+    <label>
+      <input type="checkbox" id="miscFolderEnabled" />
+      启用「杂项」收藏夹兜底（关闭时低置信条目留在源夹原地）
+    </label>
+    <label>杂项收藏夹名称
+      <input type="text" id="miscFolderName" />
+    </label>
+  </fieldset>
+
+  <button id="save">保存</button><span id="status"></span>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

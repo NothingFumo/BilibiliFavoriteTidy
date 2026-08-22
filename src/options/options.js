@@ -1,0 +1,30 @@
+import { loadConfig, saveConfig } from '../shared/config.js';
+
+const $ = (id) => document.getElementById(id);
+
+async function init() {
+  const cfg = await loadConfig();
+  $('llmBaseUrl').value = cfg.llmBaseUrl;
+  $('llmApiKey').value = cfg.llmApiKey;
+  $('llmModel').value = cfg.llmModel;
+  $('confidenceThreshold').value = cfg.confidenceThreshold;
+  $('batchSize').value = cfg.batchSize;
+  $('miscFolderEnabled').checked = cfg.miscFolderEnabled;
+  $('miscFolderName').value = cfg.miscFolderName;
+}
+
+$('save').addEventListener('click', async () => {
+  await saveConfig({
+    llmBaseUrl: $('llmBaseUrl').value.trim().replace(/\/+$/, ''),
+    llmApiKey: $('llmApiKey').value.trim(),
+    llmModel: $('llmModel').value.trim(),
+    confidenceThreshold: Number($('confidenceThreshold').value) || 0.6,
+    batchSize: Number($('batchSize').value) || 40,
+    miscFolderEnabled: $('miscFolderEnabled').checked,
+    miscFolderName: $('miscFolderName').value.trim() || '杂项',
+  });
+  $('status').textContent = '已保存';
+  setTimeout(() => { $('status').textContent = ''; }, 2000);
+});
+
+init();
