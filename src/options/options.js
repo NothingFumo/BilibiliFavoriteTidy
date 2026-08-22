@@ -27,4 +27,16 @@ $('save').addEventListener('click', async () => {
   setTimeout(() => { $('status').textContent = ''; }, 2000);
 });
 
+$('test').addEventListener('click', async () => {
+  // Save current fields first so the test uses what the user sees.
+  await saveConfig({
+    llmBaseUrl: $('llmBaseUrl').value.trim().replace(/\/+$/, ''),
+    llmApiKey: $('llmApiKey').value.trim(),
+    llmModel: $('llmModel').value.trim(),
+  });
+  $('testStatus').textContent = '测试中…';
+  const resp = await chrome.runtime.sendMessage({ type: 'testLlm' });
+  $('testStatus').textContent = resp.ok ? `连接成功（模型 ${resp.model}）` : `失败：${resp.error}`;
+});
+
 init();

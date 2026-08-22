@@ -17,7 +17,21 @@ chrome.sidePanel
 
 const handlers = {
   ping: () => ({ ok: true }),
-  buildPlan: (msg) => buildPlan(msg.sourceFolderIds, { incremental: Boolean(msg.incremental) }).then((plan) => ({ ok: true, plan })),
+  testLlm: async () => {
+    const cfg = await loadConfig();
+    if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };
+    const resp = await fetch(`${cfg.llmBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.llmApiKey}` },
+      body: JSON.stringify({ model: cfg.llmModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
+    });
+    if (!resp.ok) {
+      const body = await resp.text();
+      return { ok: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
+    }
+    const json = await resp.json();
+    return { ok: true, model: json.model ?? cfg.llmModel };
+  },
   executePlan: (msg) => executePlan(msg.plan)
     .then(async (result) => {
       const srcIds = [...new Set(msg.plan.actions.map((a) => a.entry.fromFolderId))];
