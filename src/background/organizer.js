@@ -25,6 +25,7 @@ export async function buildPlan(sourceFolderIds, { incremental = false } = {}) {
   const sourceIds = new Set(sourceFolderIds);
   const seenAvids = new Set();
   const entries = [];
+  for (const folderId of sourceFolderIds) {
     const items = await listFolderContents(folderId, cookies, { sinceTs: sinceMap.get(folderId) });
     for (const it of items) {
       if (it.attr !== 0 || seenAvids.has(it.id)) continue; // skip dead + duplicates
