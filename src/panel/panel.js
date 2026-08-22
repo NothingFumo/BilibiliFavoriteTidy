@@ -38,12 +38,23 @@ async function loadFolders() {
 
 function renderPlan(plan) {
   const view = $('view-plan');
+  view.textContent = '';
+  plan.actions.forEach((a, idx) => { a.enabled = true; });
+
   for (const a of plan.actions) {
     const card = document.createElement('div');
     card.className = 'card' + (a.confidence < state.threshold ? ' low' : '');
 
     const titleRow = document.createElement('div');
     titleRow.className = 'title-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.title = '取消勾选则本条不执行';
+    cb.addEventListener('change', () => {
+      a.enabled = cb.checked;
+      updateSummary();
+    });
     const link = document.createElement('a');
     link.href = `https://www.bilibili.com/video/${a.entry.bvid}`;
     link.target = '_blank';
@@ -51,7 +62,7 @@ function renderPlan(plan) {
     const conf = document.createElement('span');
     conf.className = 'conf';
     conf.textContent = `${Math.round(a.confidence * 100)}%`;
-    titleRow.append(link, conf);
+    titleRow.append(cb, link, conf);
 
     const target = document.createElement('div');
     target.className = 'target';
@@ -73,8 +84,19 @@ function renderPlan(plan) {
     card.append(titleRow, target, reason);
     view.append(card);
   }
-  const moved = plan.actions.filter((a) => a.toFolderTitle).length;
-  $('summary').textContent = `${moved}/${plan.actions.length} 条移动` + (plan.toCreate.length ? `，新建 ${plan.toCreate.length} 夹` : '');
+  updateSummary();
+}
+
+function updateSummary() {
+  const plan = state.plan;
+  if (!plan) return;
+  const active = plan.actions.filter((a) => a.enabled !== false && a.toFolderTitle);
+  const total = plan.actions.filter((a) => a.enabled !== false).length;
+  const willCreate = [...new Set(
+    active.filter((a) => a.toFolderId === null).map((a) => a.toFolderTitle),
+  )];
+  $('summary').textContent =
+    `${active.length}/${total} 条移动` + (willCreate.length ? `，新建 ${willCreate.length} 夹` : '');
 }
 
 function showView(name) {
@@ -105,15 +127,16 @@ $('scan').addEventListener('click', async () => {
 });
 
 $('execute').addEventListener('click', async () => {
-  if (!state.plan) return;
-  if (!confirm('确认按预览执行？将新建缺失收藏夹并移动/移除对应条目。')) return;
+  const plan = { ...state.plan, actions: state.plan.actions.filter((a) => a.enabled !== false) };
+  if (!plan.actions.length) { setStatus('没有勾选任何条目'); return; }
+  if (!confirm(`确认执行 ${plan.actions.length} 条？将新建缺失收藏夹并移动对应条目。`)) return;
   setBusy(true);
   const done = (ok, total) => { $('progress').textContent = total ? `${ok}/${total}` : ''; };
   try {
     // Chunked progress: executor reports via runtime messages.
     const onMsg = (msg) => { if (msg?.type === 'execProgress') done(msg.done, msg.total); };
     chrome.runtime.onMessage.addListener(onMsg);
-    const resp = await chrome.runtime.sendMessage({ type: 'executePlan', plan: state.plan });
+    const resp = await chrome.runtime.sendMessage({ type: 'executePlan', plan });
     chrome.runtime.onMessage.removeListener(onMsg);
     if (!resp.ok) throw new Error(resp.error);
     const failed = resp.result.results.filter((r) => !r.ok);
