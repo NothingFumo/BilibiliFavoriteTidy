@@ -1,16 +1,26 @@
-// Service worker: message router for the popup/options pages.
+// Service worker: message router for the popup page.
 // Heavy work (fetch/classify/execute) lives in dedicated modules.
 
 import { loadConfig } from '../shared/config.js';
+import { buildPlan } from './organizer.js';
+import { executePlan } from './executor.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   // Warm defaults so options page reads real values on first open.
   loadConfig().catch(() => {});
 });
 
+const handlers = {
+  ping: () => ({ ok: true }),
+  buildPlan: (msg) => buildPlan(msg.sourceFolderIds).then((plan) => ({ ok: true, plan })),
+  executePlan: (msg) => executePlan(msg.plan).then((result) => ({ ok: true, result })),
+};
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === 'ping') {
-    sendResponse({ ok: true });
-  }
-  return false; // all handlers are synchronous today
+  const handler = handlers[msg?.type];
+  if (!handler) return false;
+  // Async work: keep the message channel open until sendResponse fires.
+  Promise.resolve(handler(msg)).catch((err) => ({ ok: false, error: String(err.message || err) }))
+    .then(sendResponse);
+  return true;
 });

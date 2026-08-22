@@ -10,11 +10,11 @@
     "https://www.bilibili.com/*"
   ],
   "action": {
-    "default_title": "BilibiliFavoriteTidy"
+    "default_title": "BilibiliFavoriteTidy",
+    "default_popup": "src/popup/popup.html"
   },
   "background": {
     "service_worker": "src/background/service-worker.js",
     "type": "module"
-  },
-  "options_page": "src/options/options.html"
+  }
 }
