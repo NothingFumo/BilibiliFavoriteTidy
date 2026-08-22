@@ -107,13 +107,13 @@
   <!-- 第二步：计划卡片流 -->
   <section id="view-plan" hidden></section>
 
-  <div id="status"></div>
-
   <footer>
-    <button id="back" class="ghost" hidden>返回</button>
+    <button id="back" class="ghost">返回</button>
+    <button id="retry" class="ghost" hidden>重试失败项</button>
     <span class="spacer"></span>
     <span id="progress"></span>
     <span id="summary"></span>
+    <button id="export" class="ghost" hidden>导出 CSV</button>
     <button id="scan" class="primary" disabled>分析并生成预览</button>
     <button id="execute" class="primary" disabled hidden>确认执行</button>
   </footer>

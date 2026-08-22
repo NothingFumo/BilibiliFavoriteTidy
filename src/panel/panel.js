@@ -100,9 +100,11 @@ function updateSummary() {
 }
 
 function showView(name) {
+  // 'plan' = pre-execution preview; 'report' = post-execution result view.
+  const planLike = name === 'plan' || name === 'report';
   $('view-select').hidden = name !== 'select';
-  $('view-plan').hidden = name !== 'plan';
-  $('back').hidden = name !== 'plan';
+  $('view-plan').hidden = !planLike;
+  $('back').hidden = name !== 'select';
   $('execute').hidden = name !== 'plan';
   $('scan').hidden = name !== 'select';
 }
@@ -129,10 +131,7 @@ $('scan').addEventListener('click', async () => {
   }
 });
 
-$('execute').addEventListener('click', async () => {
-  const plan = { ...state.plan, actions: state.plan.actions.filter((a) => a.enabled !== false) };
-  if (!plan.actions.length) { setStatus('没有勾选任何条目'); return; }
-  if (!confirm(`确认执行 ${plan.actions.length} 条？将新建缺失收藏夹并移动对应条目。`)) return;
+async function runPlan(plan) {
   setBusy(true);
   const done = (ok, total) => { $('progress').textContent = total ? `${ok}/${total}` : ''; };
   try {
@@ -146,15 +145,33 @@ $('execute').addEventListener('click', async () => {
     setStatus(failed.length
       ? `完成：${resp.result.results.length - failed.length} 成功 / ${failed.length} 失败`
       : `全部完成，共处理 ${resp.result.results.length} 条`);
-    showView('plan'); // keep cards visible as the report
-    state.plan = null;
-    $('execute').disabled = true;
+    state.lastResult = resp.result;
+    $('retry').hidden = !failed.length;
+    return true;
   } catch (err) {
     setStatus(`执行失败: ${err.message}`);
+    return false;
   } finally {
     setBusy(false);
     done(0, 0);
   }
+}
+
+$('execute').addEventListener('click', async () => {
+  const plan = { ...state.plan, actions: state.plan.actions.filter((a) => a.enabled !== false) };
+  if (!plan.actions.length) { setStatus('没有勾选任何条目'); return; }
+  if (!confirm(`确认执行 ${plan.actions.length} 条？将新建缺失收藏夹并移动对应条目。`)) return;
+  const ok = await runPlan(plan);
+  if (ok) showView('report'); // keep cards visible as the report
+});
+
+// O3: rerun only the failed actions of the last execution.
+$('retry').addEventListener('click', async () => {
+  const last = state.lastResult;
+  if (!last) return;
+  const failedActions = last.results.filter((r) => !r.ok).map((r) => r.action ?? r);
+  const ok = await runPlan({ toCreate: [], actions: failedActions });
+  if (ok && !state.lastResult.results.some((r) => !r.ok)) $('retry').hidden = true;
 });
 
 $('back').addEventListener('click', () => { showView('select'); refreshButtons(); });
