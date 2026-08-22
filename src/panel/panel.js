@@ -48,7 +48,6 @@ function refreshButtons() {
 function renderPlan(plan) {
   const view = $('view-plan');
   view.textContent = '';
-  plan.actions.forEach((a, idx) => { a.enabled = true; });
 
   for (const a of plan.actions) {
     const card = document.createElement('div');
@@ -56,14 +55,6 @@ function renderPlan(plan) {
 
     const titleRow = document.createElement('div');
     titleRow.className = 'title-row';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = true;
-    cb.title = '取消勾选则本条不执行';
-    cb.addEventListener('change', () => {
-      a.enabled = cb.checked;
-      updateSummary();
-    });
     const link = document.createElement('a');
     link.href = `https://www.bilibili.com/video/${a.entry.bvid}`;
     link.target = '_blank';
@@ -71,7 +62,7 @@ function renderPlan(plan) {
     const conf = document.createElement('span');
     conf.className = 'conf';
     conf.textContent = `${Math.round(a.confidence * 100)}%`;
-    titleRow.append(cb, link, conf);
+    titleRow.append(link, conf);
 
     const target = document.createElement('div');
     target.className = 'target';
@@ -93,14 +84,13 @@ function renderPlan(plan) {
     card.append(titleRow, target, reason);
     view.append(card);
   }
-  updateSummary();
 }
 
 function updateSummary() {
   const plan = state.plan;
   if (!plan) return;
-  const active = plan.actions.filter((a) => a.enabled !== false && a.toFolderTitle);
-  const total = plan.actions.filter((a) => a.enabled !== false).length;
+  const active = plan.actions.filter((a) => a.toFolderTitle);
+  const total = plan.actions.length;
   const willCreate = [...new Set(
     active.filter((a) => a.toFolderId === null).map((a) => a.toFolderTitle),
   )];
@@ -109,12 +99,11 @@ function updateSummary() {
 }
 
 function showView(name) {
-  // 'plan' = pre-execution preview; 'report' = post-execution result view.
+  // 'plan' = result/report view; 'select' = folder picking.
   const planLike = name === 'plan' || name === 'report';
   $('view-select').hidden = name !== 'select';
   $('view-plan').hidden = !planLike;
   $('back').hidden = name !== 'select';
-  $('execute').hidden = name !== 'plan';
   $('scan').hidden = name !== 'select';
 }
 
@@ -171,7 +160,7 @@ $('scan').addEventListener('click', async () => {
     }
 
     // 直接操作：跳过预览确认，立即执行。
-    const ok = await runPlan(plan, { silent: true });
+    const ok = await runPlan(plan);
     if (ok) {
       renderPlan(plan); // cards now serve as the execution report
       showView('report');
@@ -184,9 +173,8 @@ $('scan').addEventListener('click', async () => {
   }
 });
 
-async function runPlan(plan, { silent = false } = {}) {
+async function runPlan(plan) {
   const done = (ok, total) => { $('progress').textContent = total ? `${ok}/${total}` : ''; };
-  if (!silent) setBusy(true);
   try {
     // Chunked progress: executor reports via runtime messages.
     const onMsg = (msg) => { if (msg?.type === 'execProgress') done(msg.done, msg.total); };
@@ -200,24 +188,15 @@ async function runPlan(plan, { silent = false } = {}) {
       : `全部完成，共处理 ${resp.result.results.length} 条`);
     state.lastResult = resp.result;
     $('retry').hidden = !failed.length;
-    $('export').hidden = false;
     return true;
   } catch (err) {
     setStatus(`执行失败: ${err.message}`);
     return false;
   } finally {
-    if (!silent) setBusy(false);
+    setBusy(false);
     done(0, 0);
   }
 }
-
-$('execute').addEventListener('click', async () => {
-  const plan = { ...state.plan, actions: state.plan.actions.filter((a) => a.enabled !== false) };
-  if (!plan.actions.length) { setStatus('没有勾选任何条目'); return; }
-  if (!confirm(`确认执行 ${plan.actions.length} 条？将新建缺失收藏夹并移动对应条目。`)) return;
-  const ok = await runPlan(plan);
-  if (ok) showView('report'); // keep cards visible as the report
-});
 
 // O3: rerun only the failed actions of the last execution.
 $('retry').addEventListener('click', async () => {
@@ -230,10 +209,8 @@ $('retry').addEventListener('click', async () => {
 
 $('back').addEventListener('click', () => { showView('select'); refreshButtons(); });
 
-
 function setBusy(b) {
   $('scan').disabled = b || !selectedIds().length;
-  $('execute').disabled = b || !state.plan;
 }
 $('settings').addEventListener('click', () => {
   $('settings-overlay').classList.add('open');
@@ -245,27 +222,6 @@ $('settings-close').addEventListener('click', () => {
   loadFolders(); // settings may have changed LLM config; refresh nothing critical but stay consistent
 });
 
-// O6: export the last execution report as CSV (Excel-friendly BOM + CRLF).
-$('export').addEventListener('click', () => {
-  const last = state.lastResult;
-  if (!last) return;
-  const esc = (s) => `"${String(s ?? '').replaceAll('"', '""')}"`;
-  const rows = [['标题', 'bvid', '源夹ID', '目标夹', '置信度', '理由', '结果', '错误']];
-  for (const r of last.results) {
-    rows.push([
-      r.entry?.title, r.entry?.bvid, r.entry?.fromFolderId, r.toFolderTitle,
-      r.confidence, r.reason, r.ok ? '成功' : '失败', r.error ?? '',
-    ]);
-  }
-  const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `tidy-report-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-});
-// 刷新：重新读 Cookie 与收藏夹（登录/重载扩展后无需重开侧栏）
 $('reload').addEventListener('click', async () => {
   $('folders').textContent = '加载收藏夹中…';
   await loadFolders();

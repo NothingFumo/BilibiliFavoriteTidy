@@ -2,6 +2,7 @@
 // Heavy work (fetch/classify/execute) lives in dedicated modules.
 
 import { loadConfig } from '../shared/config.js';
+import { buildPlan } from './organizer.js';
 import { executePlan } from './executor.js';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -13,9 +14,9 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
   .catch((err) => console.error('setPanelBehavior failed:', err));
-
 const handlers = {
   ping: () => ({ ok: true }),
+  buildPlan: (msg) => buildPlan(msg.sourceFolderIds).then((plan) => ({ ok: true, plan })),
   testLlm: async () => {
     const cfg = await loadConfig();
     if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };

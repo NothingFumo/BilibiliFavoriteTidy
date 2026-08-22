@@ -31,7 +31,7 @@ export async function withBackoff(fn, { maxRetries = 3, baseDelayMs = 2000 } = {
   }
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(code, message) {
     super(`bilibili api ${code}: ${message}`);
     this.code = code;

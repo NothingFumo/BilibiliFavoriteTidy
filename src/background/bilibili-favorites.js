@@ -1,7 +1,7 @@
 // Bilibili favorites domain operations.
 // Endpoints per bilibili-API-collect (docs/fav/info.md, list.md, action.md).
 
-import { ApiError, call, withBackoff } from './bilibili-api.js';
+import { call, withBackoff } from './bilibili-api.js';
 
 const API = 'https://api.bilibili.com';
 
@@ -66,18 +66,3 @@ export async function moveResources(srcFolderId, dstFolderId, mid, items, cookie
   }));
 }
 
-export async function removeResources(folderId, items, cookies) {
-  if (!cookies.csrf) throw new Error('缺少 bili_jct（未登录或登录态过期），无法执行写操作');
-  return withBackoff(() => call(`${API}/x/v3/fav/resource/batch-del`, {
-    method: 'POST',
-    cookies,
-    body: new URLSearchParams({
-      resources: resourceParam(items),
-      media_id: String(folderId),
-      platform: 'web',
-      csrf: cookies.csrf,
-    }),
-  }));
-}
-
-export { ApiError };

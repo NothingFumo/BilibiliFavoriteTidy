@@ -60,7 +60,7 @@ async function chatCompletion(config, prompt) {
 }
 
 // Tolerant extraction of the first JSON array, with per-item normalization.
-export function parseVerdicts(text) {
+function parseVerdicts(text) {
   const start = text.indexOf('[');
   const end = text.lastIndexOf(']');
   if (start === -1 || end <= start) throw new Error(`LLM 响应不含 JSON 数组: ${text.slice(0, 120)}`);

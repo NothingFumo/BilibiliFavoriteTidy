@@ -30,8 +30,3 @@ export async function saveVerdicts(entries, verdicts) {
   }
   await chrome.storage.local.set({ [CACHE_KEY]: cache });
 }
-
-
-export async function clearVerdictCache() {
-  await chrome.storage.local.remove(CACHE_KEY);
-}
