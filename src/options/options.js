@@ -46,21 +46,29 @@ $('test').addEventListener('click', async () => {
   $('testStatus').textContent = resp.ok ? `连接成功（模型 ${resp.model}）` : `失败：${resp.error}`;
 });
 
-// 撤销当前 Base URL origin 的访问授权（如不再使用的 api.deepseek.com）。
-$('revoke').addEventListener('click', async () => {
-  const raw = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//.test(raw)) {
-    $('revokeStatus').textContent = 'Base URL 非法';
-    return;
+// 已授权端点清单 + 一键全部撤销（清理历史误授权，如 api.deepseek.com）。
+async function renderGrants() {
+  const all = await chrome.permissions.getAll();
+  const origins = (all.origins ?? []).filter((o) => !o.startsWith('https://api.bilibili.com') && !o.startsWith('https://www.bilibili.com') && !o.startsWith('https://space.bilibili.com'));
+  const box = $('grants');
+  box.textContent = '';
+  $('grantCount').textContent = String(origins.length);
+  if (!origins.length) box.textContent = '（无）';
+  for (const o of origins) {
+    const row = document.createElement('div');
+    row.textContent = o;
+    box.append(row);
   }
-  const origin = new URL(raw).origin + '/*';
-  const had = await chrome.permissions.contains({ origins: [origin] });
-  if (!had) {
-    $('revokeStatus').textContent = `未授予过 ${origin}`;
-    return;
-  }
-  const ok = await chrome.permissions.remove({ origins: [origin] });
-  $('revokeStatus').textContent = ok ? `已撤销 ${origin}` : '撤销失败';
+  return origins;
+}
+
+$('revokeAll').addEventListener('click', async () => {
+  const origins = await renderGrants();
+  if (!origins.length) { $('revokeStatus').textContent = '没有可撤销的授权'; return; }
+  const ok = await chrome.permissions.remove({ origins });
+  $('revokeStatus').textContent = ok ? `已撤销 ${origins.length} 个` : '撤销失败';
+  if (ok) await renderGrants();
 });
 
-init();
+init().then(renderGrants);
+
