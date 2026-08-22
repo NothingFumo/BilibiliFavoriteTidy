@@ -17,19 +17,31 @@ export async function buildPlan(sourceFolderIds) {
   const folders = await listOwnFolders(cookies, mid);
   if (!folders.length) throw new Error('未找到任何收藏夹');
 
-
   // Entries already sitting in their destination folder are no-ops; dedupe by avid.
   const sourceIds = new Set(sourceFolderIds);
   const seenAvids = new Set();
   const entries = [];
+  const folderTitles = new Map(folders.map((f) => [f.id, f.title]));
   for (const folderId of sourceFolderIds) {
     const items = await listFolderContents(folderId, cookies);
+    let skippedDead = 0;
+    let skippedDup = 0;
     for (const it of items) {
-      if (it.attr !== 0 || seenAvids.has(it.id)) continue; // skip dead + duplicates
+      if (it.attr !== 0) { skippedDead += 1; continue; } // 失效视频不可移动
+      if (seenAvids.has(it.id)) { skippedDup += 1; continue; }
       seenAvids.add(it.id);
       entries.push({ folderId, ...it });
     }
+    chrome.runtime.sendMessage({
+      type: 'fetchProgress',
+      folder: folderTitles.get(folderId) ?? String(folderId),
+      total: items.length,
+      dead: skippedDead,
+      dup: skippedDup,
+      kept: entries.length,
+    }).catch(() => {});
   }
+  chrome.runtime.sendMessage({ type: 'fetchDone', entries: entries.length }).catch(() => {});
 
   const existing = folders.filter((f) => !sourceIds.has(f.id));
 
@@ -37,11 +49,15 @@ export async function buildPlan(sourceFolderIds) {
   const cache = await loadVerdictCache();
   const verdicts = new Array(entries.length);
   const freshIdx = [];
+  let cacheHits = 0;
   entries.forEach((e, i) => {
     const hit = e.bvid ? cache[e.bvid] : undefined;
-    if (hit) verdicts[i] = { index: i, category: hit.category, confidence: hit.confidence, reason: `${hit.reason}（缓存）` };
-    else freshIdx.push(i);
+    if (hit) {
+      verdicts[i] = { index: i, category: hit.category, confidence: hit.confidence, reason: `${hit.reason}（缓存）` };
+      cacheHits += 1;
+    } else freshIdx.push(i);
   });
+  chrome.runtime.sendMessage({ type: 'cacheStats', hits: cacheHits, fresh: freshIdx.length }).catch(() => {});
 
   // Batched LLM calls with progress broadcast (分批处理).
   const totalBatches = Math.ceil(freshIdx.length / cfg.batchSize);

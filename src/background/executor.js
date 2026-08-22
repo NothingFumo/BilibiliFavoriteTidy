@@ -12,8 +12,11 @@ export async function executePlan(plan) {
     try {
       const folder = await createFolder(title, 1, cookies); // private by default
       created[title] = folder.id;
+      chrome.runtime.sendMessage({ type: 'createResult', title, ok: true }).catch(() => {});
     } catch (err) {
-      createErrors[title] = String(err.message || err);
+      const error = String(err.message || err);
+      createErrors[title] = error;
+      chrome.runtime.sendMessage({ type: 'createResult', title, ok: false, error }).catch(() => {});
     }
   }
   chrome.runtime.sendMessage({ type: 'execPhase', phase: 'move' }).catch(() => {});

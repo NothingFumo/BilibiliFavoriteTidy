@@ -141,6 +141,13 @@ $('scan').addEventListener('click', async () => {
     return;
   }
   const prog = (msg) => {
+    if (msg?.type === 'fetchProgress') {
+      logLine(`[拉取] ${msg.folder}：共 ${msg.total} 条，失效 ${msg.dead}、重复 ${msg.dup}，保留 ${msg.kept}`, 'log-info');
+    }
+    if (msg?.type === 'fetchDone') logLine(`[拉取] 完成，待分类 ${msg.entries} 条`, 'log-info');
+    if (msg?.type === 'cacheStats') {
+      logLine(`[缓存] 命中 ${msg.hits} 条（零 token），新分类 ${msg.fresh} 条`, 'log-info');
+    }
     if (msg?.type === 'classifyProgress') {
       setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
       logLine(`[分类] 批次 ${msg.done}/${msg.total} 完成`, 'log-info');
