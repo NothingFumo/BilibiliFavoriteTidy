@@ -12,7 +12,8 @@ async function loadFolders() {
   try {
     const cookies = await getBilibiliCookies();
     if (!isLoggedIn(cookies)) {
-      $('folders').textContent = '未检测到 B 站登录态，请先登录 bilibili.com 后刷新本面板。';
+      $('folders').textContent =
+        '未检测到 B 站登录态（SESSDATA/bili_jct 缺失）。请打开 bilibili.com 登录后重开侧边栏。';
       return;
     }
     const mid = await getMyMid(cookies);
