@@ -46,4 +46,21 @@ $('test').addEventListener('click', async () => {
   $('testStatus').textContent = resp.ok ? `连接成功（模型 ${resp.model}）` : `失败：${resp.error}`;
 });
 
+// 撤销当前 Base URL origin 的访问授权（如不再使用的 api.deepseek.com）。
+$('revoke').addEventListener('click', async () => {
+  const raw = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//.test(raw)) {
+    $('revokeStatus').textContent = 'Base URL 非法';
+    return;
+  }
+  const origin = new URL(raw).origin + '/*';
+  const had = await chrome.permissions.contains({ origins: [origin] });
+  if (!had) {
+    $('revokeStatus').textContent = `未授予过 ${origin}`;
+    return;
+  }
+  const ok = await chrome.permissions.remove({ origins: [origin] });
+  $('revokeStatus').textContent = ok ? `已撤销 ${origin}` : '撤销失败';
+});
+
 init();
