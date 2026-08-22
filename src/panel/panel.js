@@ -141,5 +141,13 @@ function setBusy(b) {
   $('scan').disabled = b || !selectedIds().length;
   $('execute').disabled = b || !state.plan;
 }
+$('settings').addEventListener('click', () => {
+  $('settings-overlay').classList.add('open');
+});
 
+
+$('settings-close').addEventListener('click', () => {
+  $('settings-overlay').classList.remove('open');
+  loadFolders(); // settings may have changed LLM config; refresh nothing critical but stay consistent
+});
 loadFolders();
