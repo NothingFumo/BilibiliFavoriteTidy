@@ -1,7 +1,7 @@
 // Service worker: message router for the side panel page.
 // Heavy work (fetch/classify/execute) lives in dedicated modules.
 
-import { loadConfig } from '../shared/config.js';
+import { loadConfig, ensureLlmOriginAllowed } from '../shared/config.js';
 import { buildPlan } from './organizer.js';
 import { executePlan } from './executor.js';
 
@@ -20,6 +20,8 @@ const handlers = {
   testLlm: async () => {
     const cfg = await loadConfig();
     if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };
+    try { await ensureLlmOriginAllowed(cfg.llmBaseUrl); }
+    catch (err) { return { ok: false, error: err.message }; }
     const resp = await fetch(`${cfg.llmBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.llmApiKey}` },

@@ -1,7 +1,7 @@
 // LLM classifier via OpenAI-compatible chat completions.
 // Input: entry metadata only (title/intro/up/tid/duration). No subtitles, no transcripts.
 
-import { loadConfig } from '../shared/config.js';
+import { ensureLlmOriginAllowed, loadConfig } from '../shared/config.js';
 
 function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
   const folderList = existingFolders.map((f) => `- ${f.title}（现有收藏夹，优先复用）`).join('\n');
@@ -93,6 +93,7 @@ function parseVerdicts(text) {
 // Classify one batch; returns verdicts aligned to input order.
 export async function classifyBatch(entries, existingFolders, configOverride) {
   const cfg = configOverride ?? await loadConfig();
+  await ensureLlmOriginAllowed(cfg.llmBaseUrl);
   const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
   const text = await chatCompletion(cfg, prompt);
 
