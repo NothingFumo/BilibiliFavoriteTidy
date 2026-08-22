@@ -43,12 +43,17 @@ export async function buildPlan(sourceFolderIds) {
     else freshIdx.push(i);
   });
 
+  // Batched LLM calls with progress broadcast (分批处理).
+  const totalBatches = Math.ceil(freshIdx.length / cfg.batchSize);
+  let doneBatches = 0;
   for (let start = 0; start < freshIdx.length; start += cfg.batchSize) {
     const slice = freshIdx.slice(start, start + cfg.batchSize);
     const batchEntries = slice.map((i) => entries[i]);
     const batchVerdicts = await classifyBatch(batchEntries, existing, cfg);
     batchVerdicts.forEach((v, j) => { verdicts[slice[j]] = v; });
     await saveVerdicts(batchEntries, batchVerdicts);
+    doneBatches += 1;
+    chrome.runtime.sendMessage({ type: 'classifyProgress', done: doneBatches, total: totalBatches }).catch(() => {});
   }
 
   return assemblePlan({ cfg, cookies, mid, folders, entries, verdicts });

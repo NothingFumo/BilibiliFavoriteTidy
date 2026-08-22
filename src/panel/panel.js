@@ -118,27 +118,46 @@ function showView(name) {
   $('scan').hidden = name !== 'select';
 }
 
+// 一键整理：分批分类 + 直接执行移动，无需逐条确认。
 $('scan').addEventListener('click', async () => {
   const ids = selectedIds();
   if (!ids.length) return;
   setBusy(true);
-  setStatus('正在拉取条目并调用 LLM 分类…（条目多时较慢）');
+  const prog = (msg) => {
+    if (msg?.type === 'classifyProgress') setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
+    if (msg?.type === 'execProgress') setStatus(`执行移动中 ${msg.done}/${msg.total} 批…`);
+  };
+  chrome.runtime.onMessage.addListener(prog);
   try {
     const resp = await chrome.runtime.sendMessage({ type: 'buildPlan', sourceFolderIds: ids });
     if (!resp.ok) throw new Error(resp.error);
-    renderPlan(resp.plan);
-    showView('plan');
-    setStatus('');
+    const plan = resp.plan;
+    state.plan = plan;
+
+    const movable = plan.actions.filter((a) => a.toFolderTitle).length;
+    if (!movable && !plan.toCreate.length) {
+      setStatus('没有可移动的条目（全部低置信或已在目标位置）');
+      showView('plan');
+      return;
+    }
+
+    // 直接操作：跳过预览确认，立即执行。
+    const ok = await runPlan(plan, { silent: true });
+    if (ok) {
+      renderPlan(plan); // cards now serve as the execution report
+      showView('report');
+    }
   } catch (err) {
     setStatus(`失败: ${err.message}`);
   } finally {
+    chrome.runtime.onMessage.removeListener(prog);
     setBusy(false);
   }
 });
 
-async function runPlan(plan) {
-  setBusy(true);
+async function runPlan(plan, { silent = false } = {}) {
   const done = (ok, total) => { $('progress').textContent = total ? `${ok}/${total}` : ''; };
+  if (!silent) setBusy(true);
   try {
     // Chunked progress: executor reports via runtime messages.
     const onMsg = (msg) => { if (msg?.type === 'execProgress') done(msg.done, msg.total); };
@@ -158,7 +177,7 @@ async function runPlan(plan) {
     setStatus(`执行失败: ${err.message}`);
     return false;
   } finally {
-    setBusy(false);
+    if (!silent) setBusy(false);
     done(0, 0);
   }
 }
