@@ -23,13 +23,3 @@ export function saveConfig(partial) {
   return chrome.storage.local.set(partial);
 }
 
-// LLM endpoints vary by user, so the manifest declares optional host permissions
-// and we promote the configured origin on demand (test button / first classify).
-export async function ensureLlmOriginAllowed(baseUrl) {
-  const origin = /^https?:\/\//.test(baseUrl) ? new URL(baseUrl).origin + '/*' : null;
-  if (!origin) throw new Error(`Base URL 非法：${baseUrl}`);
-  const granted = await chrome.permissions.contains({ origins: [origin] });
-  if (granted) return;
-  const ok = await chrome.permissions.request({ origins: [origin] });
-  if (!ok) throw new Error('未授权访问 LLM 端点（浏览器弹窗被拒绝）');
-}

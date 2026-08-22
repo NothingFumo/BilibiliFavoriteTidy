@@ -20,11 +20,6 @@ const handlers = {
   testLlm: async () => {
     const cfg = await loadConfig();
     if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };
-    // permissions.request 无法在 service worker 弹窗（无用户手势）；
-    // 授权已在面板/设置页的点击处理器中完成，这里只做检查。
-    if (!(await chrome.permissions.contains({ origins: [new URL(cfg.llmBaseUrl).origin + '/*'] }))) {
-      return { ok: false, error: 'LLM 端点未授权：请在设置页重新点击「测试连接」并允许权限弹窗' };
-    }
     const resp = await fetch(`${cfg.llmBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.llmApiKey}` },
