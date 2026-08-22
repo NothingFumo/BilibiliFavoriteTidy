@@ -118,17 +118,42 @@ function showView(name) {
   $('scan').hidden = name !== 'select';
 }
 
+// 移动日志：逐条追加，自动滚底。
+function logLine(text, cls = 'log-info') {
+  const box = $('log');
+  box.hidden = false;
+  const line = document.createElement('div');
+  line.className = `log-line ${cls}`;
+  line.textContent = text; // textContent：远端文本不可信
+  box.append(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearLog() {
+  const box = $('log');
+  box.textContent = '';
+  box.hidden = true;
+}
+
 // 一键整理：分批分类 + 直接执行移动，无需逐条确认。
 $('scan').addEventListener('click', async () => {
   const ids = selectedIds();
   if (!ids.length) return;
   setBusy(true);
+  clearLog();
   const prog = (msg) => {
-    if (msg?.type === 'classifyProgress') setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
-    if (msg?.type === 'execPhase') setStatus('开始逐条移动…');
+    if (msg?.type === 'classifyProgress') {
+      setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
+      logLine(`[分类] 批次 ${msg.done}/${msg.total} 完成`, 'log-info');
+    }
+    if (msg?.type === 'execPhase') logLine('[移动] 开始逐条移动', 'log-info');
     if (msg?.type === 'execProgress') {
-      const cur = msg.current ? `：${msg.current.title} → ${msg.current.to}` : '';
-      setStatus(`逐条移动 ${msg.done}/${msg.total}${cur}`);
+      const t = msg.current ?? {};
+      setStatus(`逐条移动 ${msg.done}/${msg.total}`);
+      logLine(`[${msg.done}/${msg.total}] ${t.title} → ${t.to}`, 'log-ok');
+    }
+    if (msg?.type === 'execItemResult') {
+      logLine(`✗ ${msg.title} 失败：${msg.error}`, 'log-fail');
     }
   };
   chrome.runtime.onMessage.addListener(prog);

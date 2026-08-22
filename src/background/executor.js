@@ -35,7 +35,11 @@ export async function executePlan(plan) {
       await moveResources(a.entry.fromFolderId, dst, mid, [{ id: a.entry.id }], cookies);
       results.push({ ...a, ok: true });
     } catch (err) {
-      results.push({ ...a, ok: false, error: String(err.message || err) });
+      const error = String(err.message || err);
+      results.push({ ...a, ok: false, error });
+      chrome.runtime.sendMessage({
+        type: 'execItemResult', title: a.entry.title, to: a.toFolderTitle, error,
+      }).catch(() => {});
     }
     done += 1;
     chrome.runtime.sendMessage({

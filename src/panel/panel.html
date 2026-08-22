@@ -44,6 +44,18 @@
     }
     #progress { font-variant-numeric: tabular-nums; }
 
+    /* 移动日志 */
+    #log {
+      flex: 1; min-height: 80px; overflow-y: auto;
+      font-family: Consolas, monospace; font-size: 11.5px; line-height: 1.6;
+      padding: 6px 12px; border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .log-ok { color: inherit; }
+    .log-fail { color: #e05252; }
+    .log-info { color: var(--muted); }
+
     /* 计划卡片流 */
     .card {
       border: 1px solid var(--border); border-radius: 8px;
@@ -109,6 +121,10 @@
   <section id="view-plan" hidden></section>
 
   <div id="status"></div>
+
+  <!-- 移动日志：逐条显示每次操作结果 -->
+  <div id="log" hidden></div>
+
   <footer>
     <button id="back" class="ghost">返回</button>
     <button id="retry" class="ghost" hidden>重试失败项</button>
