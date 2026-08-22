@@ -19,7 +19,9 @@
       background: transparent; color: inherit;
     }
     .hint { color: #888; font-size: 0.85em; margin-top: 2px; }
-    .row { display: flex; gap: 1rem; }
+    @media (prefers-color-scheme: dark) {
+      .hint { color: #9a9a9a; }
+    }
     .row > * { flex: 1; }
     button { margin-top: 1rem; padding: 8px 20px; border-radius: 6px; border: none; cursor: pointer; }
     #status { margin-left: 12px; }
