@@ -32,16 +32,16 @@
 
   <fieldset id="llm">
     <legend>LLM 服务（OpenAI 兼容）</legend>
-    <label>Base URL
-      <input type="url" id="llmBaseUrl" placeholder="https://api.deepseek.com/v1" />
-      <div class="hint">DeepSeek / Kimi / GLM / OpenAI 等兼容端点均可。</div>
+    <label>Base URL（必填）
+      <input type="url" id="llmBaseUrl" placeholder="https://your-llm-provider.com/v1" required />
+      <div class="hint">任意 OpenAI 兼容端点；不预置任何厂商，由你手动配置。</div>
     </label>
-    <label>API Key
-      <input type="password" id="llmApiKey" placeholder="sk-..." autocomplete="off" />
+    <label>API Key（必填）
+      <input type="password" id="llmApiKey" placeholder="sk-..." autocomplete="off" required />
       <div class="hint">仅保存在本机浏览器存储中；标题与简介将发送至该服务。</div>
     </label>
-    <label>模型名
-      <input type="text" id="llmModel" placeholder="deepseek-chat" />
+    <label>模型名（必填）
+      <input type="text" id="llmModel" placeholder="provider-model-id" required />
     </label>
     <button id="test" type="button" style="margin-top:0.75rem">测试连接</button><span id="testStatus" class="hint"></span>
     <button id="revoke" type="button" class="hint" style="margin-top:0.75rem">撤销当前端点访问权限</button><span id="revokeStatus" class="hint"></span>

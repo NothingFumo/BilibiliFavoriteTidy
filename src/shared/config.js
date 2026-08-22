@@ -2,9 +2,9 @@
 // Single source of truth for LLM endpoint and tidy behavior.
 
 const DEFAULTS = Object.freeze({
-  llmBaseUrl: 'https://api.deepseek.com/v1',
+  llmBaseUrl: '',      // 必须由用户手动填写，不预置任何厂商端点
   llmApiKey: '',
-  llmModel: 'deepseek-chat',
+  llmModel: '',
   // Confidence below this stays in the source folder.
   confidenceThreshold: 0.6,
   // Optional catch-all folder; disabled keeps low-confidence items in place.

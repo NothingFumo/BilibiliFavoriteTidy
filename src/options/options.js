@@ -26,15 +26,15 @@ $('save').addEventListener('click', async () => {
 });
 
 $('test').addEventListener('click', async () => {
-  // Save current fields first so the test uses what the user sees.
+  // 用户必须显式填写三项；不再有任何预置厂商端点，杜绝误授权 deepseek 等。
   const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
-  await saveConfig({
-    llmBaseUrl,
-    llmApiKey: $('llmApiKey').value.trim(),
-    llmModel: $('llmModel').value.trim(),
-  });
-  // permissions.request MUST run in a user-gesture extension page (here),
-  // not in the service worker — otherwise no popup shows and fetch stays CORS-blocked.
+  const llmApiKey = $('llmApiKey').value.trim();
+  const llmModel = $('llmModel').value.trim();
+  if (!llmBaseUrl || !llmApiKey || !llmModel) {
+    $('testStatus').textContent = '失败：Base URL / API Key / 模型名 均为必填';
+    return;
+  }
+  await saveConfig({ llmBaseUrl, llmApiKey, llmModel });
   try {
     await ensureLlmOriginAllowed(llmBaseUrl);
   } catch (err) {

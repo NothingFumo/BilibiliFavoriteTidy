@@ -10,6 +10,9 @@ import { loadConfig } from '../shared/config.js';
 
 export async function buildPlan(sourceFolderIds) {
   const cfg = await loadConfig();
+  if (!cfg.llmBaseUrl || !cfg.llmApiKey || !cfg.llmModel) {
+    throw new Error('LLM 未配置：请先在设置页填写 Base URL / API Key / 模型名');
+  }
   const cookies = await getBilibiliCookies();
   if (!isLoggedIn(cookies)) throw new Error('未检测到 B 站登录态（SESSDATA），请先在浏览器登录 bilibili.com');
 
