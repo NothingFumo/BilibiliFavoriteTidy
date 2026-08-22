@@ -13,13 +13,19 @@ export async function listOwnFolders(cookies, upMid) {
 }
 
 // All entries of one folder, paged (ps<=20), auto-follows has_more.
-export async function listFolderContents(folderId, cookies) {
+// sinceTs (unix seconds): stop paging early once fav_time drops below it
+// (list is ordered newest-first by default), enabling incremental runs.
+export async function listFolderContents(folderId, cookies, { sinceTs } = {}) {
   const items = [];
   let pn = 1;
   for (;;) {
     const url = `${API}/x/v3/fav/resource/list?media_id=${folderId}&pn=${pn}&ps=20&platform=web`;
     const page = await withBackoff(() => call(url, { cookies }));
-    items.push(...(page.medias ?? []));
+    const medias = page.medias ?? [];
+    for (const it of medias) {
+      if (sinceTs && it.fav_time && it.fav_time < sinceTs) return items;
+      items.push(it);
+    }
     if (!page.has_more) break;
     pn += 1;
   }

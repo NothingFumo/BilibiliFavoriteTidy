@@ -31,6 +31,22 @@ export async function saveVerdicts(entries, verdicts) {
   await chrome.storage.local.set({ [CACHE_KEY]: cache });
 }
 
+
+// Last tidy timestamp per folder id, for incremental (O5) runs.
+const TIDY_STATE_KEY = 'tidyState';
+
+export async function loadTidyState() {
+  const { [TIDY_STATE_KEY]: s } = await chrome.storage.local.get(TIDY_STATE_KEY);
+  return s ?? {};
+}
+
+export async function recordTidyRun(folderIds) {
+  const s = await loadTidyState();
+  const now = Math.floor(Date.now() / 1000);
+  for (const id of folderIds) s[id] = now;
+  await chrome.storage.local.set({ [TIDY_STATE_KEY]: s });
+}
+
 export async function clearVerdictCache() {
   await chrome.storage.local.remove(CACHE_KEY);
 }

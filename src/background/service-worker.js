@@ -2,8 +2,9 @@
 // Heavy work (fetch/classify/execute) lives in dedicated modules.
 
 import { loadConfig } from '../shared/config.js';
-import { buildPlan } from './organizer.js';
 import { executePlan } from './executor.js';
+import { recordTidyRun } from '../shared/verdict-cache.js';
+
 chrome.runtime.onInstalled.addListener(() => {
   // Warm defaults so options page reads real values on first open.
   loadConfig().catch(() => {});
@@ -16,9 +17,14 @@ chrome.sidePanel
 
 const handlers = {
   ping: () => ({ ok: true }),
-  buildPlan: (msg) => buildPlan(msg.sourceFolderIds).then((plan) => ({ ok: true, plan })),
-  executePlan: (msg) => executePlan(msg.plan).then((result) => ({ ok: true, result })),
-};
+  buildPlan: (msg) => buildPlan(msg.sourceFolderIds, { incremental: Boolean(msg.incremental) }).then((plan) => ({ ok: true, plan })),
+  executePlan: (msg) => executePlan(msg.plan)
+    .then(async (result) => {
+      const srcIds = [...new Set(msg.plan.actions.map((a) => a.entry.fromFolderId))];
+      const allOk = result.results.every((r) => r.ok);
+      if (allOk) await recordTidyRun(srcIds); // baseline for next incremental run
+      return { ok: true, result };
+    }),
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = handlers[msg?.type];
