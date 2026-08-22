@@ -8,23 +8,32 @@ const CHUNK = 20;
 export async function executePlan(plan) {
   const { cookies, mid } = plan;
   const created = {};
+  const createErrors = {};
   for (const title of plan.toCreate) {
-    const folder = await createFolder(title, 1, cookies); // private by default
-    created[title] = folder.id;
+    try {
+      const folder = await createFolder(title, 1, cookies); // private by default
+      created[title] = folder.id;
+    } catch (err) {
+      createErrors[title] = String(err.message || err);
+    }
   }
 
-  // Group actions per (src, dst) pair; null dst means remove-from-source
-  // because the entry already exists in its destination elsewhere.
+  // Group actions per (src, dst) pair; entries already in target are no-ops.
   const groups = new Map();
+  const results = [];
   for (const a of plan.actions) {
-    if (!a.toFolderId && !created[a.toFolderTitle]) continue;
+    // Target folder failed to create: record the action as failed, keep going.
+    if (!a.toFolderTitle) continue; // stays in place
+    if (!a.toFolderId && !created[a.toFolderTitle]) {
+      results.push({ ...a, ok: false, error: `新建收藏夹失败: ${createErrors[a.toFolderTitle] ?? '未知'}` });
+      continue;
+    }
     const dst = a.toFolderId ?? created[a.toFolderTitle];
     if (dst === a.entry.fromFolderId) continue;
-    const kind = a.entry.alreadyInTarget ? 'del' : 'mv';
-    const key = kind === 'del' ? `del:${a.entry.fromFolderId}` : `mv:${a.entry.fromFolderId}:${dst}`;
+    const key = `mv:${a.entry.fromFolderId}:${dst}`;
     let g = groups.get(key);
     if (!g) {
-      g = { kind, src: a.entry.fromFolderId, dst: kind === 'del' ? null : dst, items: [] };
+      g = { kind: 'mv', src: a.entry.fromFolderId, dst, items: [] };
       groups.set(key, g);
     }
     g.items.push(a);
@@ -36,11 +45,9 @@ export async function executePlan(plan) {
   }
   const total = chunks.length;
   let done = 0;
-  for (const { g, items } of chunks) {
-    const chunk = items;
+  for (const { g, items: chunk } of chunks) {
     try {
-      if (g.kind === 'mv') await moveResources(g.src, g.dst, mid, chunk.map((a) => ({ id: a.entry.id })), cookies);
-      else await removeResources(g.src, chunk.map((a) => ({ id: a.entry.id })), cookies);
+      await moveResources(g.src, g.dst, mid, chunk.map((a) => ({ id: a.entry.id })), cookies);
       results.push(...chunk.map((a) => ({ ...a, ok: true })));
     } catch (err) {
       results.push(...chunk.map((a) => ({ ...a, ok: false, error: String(err.message || err) })));

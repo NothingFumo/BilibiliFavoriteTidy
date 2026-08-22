@@ -1,48 +1,46 @@
 import { getBilibiliCookies, isLoggedIn } from '../background/bilibili-cookies.js';
 import { listOwnFolders } from '../background/bilibili-favorites.js';
 import { getMyMid } from '../background/bilibili-user.js';
+import { loadConfig } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { plan: null };
+const state = { plan: null, threshold: 0.6 };
 
-function setStatus(html) { $('status').innerHTML = html ?? ''; }
+function setStatus(text) { $('status').textContent = text ?? ''; } // textContent: API 错误文本不可信
 
 async function loadFolders() {
-  const cookies = await getBilibiliCookies();
-  if (!isLoggedIn(cookies)) {
-    $('folders').textContent = '未检测到 B 站登录态，请先登录 bilibili.com 后刷新本面板。';
-    return;
+  try {
+    const cookies = await getBilibiliCookies();
+    if (!isLoggedIn(cookies)) {
+      $('folders').textContent = '未检测到 B 站登录态，请先登录 bilibili.com 后刷新本面板。';
+      return;
+    }
+    const mid = await getMyMid(cookies);
+    const folders = await listOwnFolders(cookies, mid);
+    const box = $('folders');
+    box.textContent = '';
+    for (const f of folders) {
+      const row = document.createElement('label');
+      row.className = 'folder';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = f.id;
+      cb.addEventListener('change', refreshButtons);
+      row.append(cb, `${f.title} (${f.media_count})`);
+      box.append(row);
+    }
+    const cfg = await loadConfig();
+    state.threshold = cfg.confidenceThreshold;
+  } catch (err) {
+    $('folders').textContent = `加载收藏夹失败：${err.message}`;
   }
-  const mid = await getMyMid(cookies);
-  const folders = await listOwnFolders(cookies, mid);
-  const box = $('folders');
-  box.textContent = '';
-  for (const f of folders) {
-    const row = document.createElement('label');
-    row.className = 'folder';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.value = f.id;
-    cb.addEventListener('change', refreshButtons);
-    row.append(cb, `${f.title} (${f.media_count})`);
-    box.append(row);
-  }
-}
-
-function selectedIds() {
-  return [...document.querySelectorAll('#folders input:checked')].map((i) => Number(i.value));
-}
-
-function refreshButtons() {
-  $('scan').disabled = !selectedIds().length;
 }
 
 function renderPlan(plan) {
   const view = $('view-plan');
-  view.textContent = '';
   for (const a of plan.actions) {
     const card = document.createElement('div');
-    card.className = 'card' + (a.confidence < 0.6 ? ' low' : '');
+    card.className = 'card' + (a.confidence < state.threshold ? ' low' : '');
 
     const titleRow = document.createElement('div');
     titleRow.className = 'title-row';
@@ -120,7 +118,7 @@ $('execute').addEventListener('click', async () => {
     if (!resp.ok) throw new Error(resp.error);
     const failed = resp.result.results.filter((r) => !r.ok);
     setStatus(failed.length
-      ? `<span style="color:#d97706">完成：${resp.result.results.length - failed.length} 成功 / ${failed.length} 失败</span>`
+      ? `完成：${resp.result.results.length - failed.length} 成功 / ${failed.length} 失败`
       : `全部完成，共处理 ${resp.result.results.length} 条`);
     showView('plan'); // keep cards visible as the report
     state.plan = null;
@@ -135,7 +133,6 @@ $('execute').addEventListener('click', async () => {
 
 $('back').addEventListener('click', () => { showView('select'); refreshButtons(); });
 
-$('settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 function setBusy(b) {
   $('scan').disabled = b || !selectedIds().length;

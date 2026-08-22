@@ -27,6 +27,7 @@ export async function listFolderContents(folderId, cookies) {
 }
 
 export async function createFolder(title, privacy, cookies) {
+  if (!cookies.csrf) throw new Error('缺少 bili_jct（未登录或登录态过期），无法执行写操作');
   return withBackoff(() => call(`${API}/x/v3/fav/folder/add`, {
     method: 'POST',
     cookies,
@@ -42,6 +43,7 @@ function resourceParam(items) {
 }
 
 export async function moveResources(srcFolderId, dstFolderId, mid, items, cookies) {
+  if (!cookies.csrf) throw new Error('缺少 bili_jct（未登录或登录态过期），无法执行写操作');
   return withBackoff(() => call(`${API}/x/v3/fav/resource/move`, {
     method: 'POST',
     cookies,
@@ -57,6 +59,7 @@ export async function moveResources(srcFolderId, dstFolderId, mid, items, cookie
 }
 
 export async function removeResources(folderId, items, cookies) {
+  if (!cookies.csrf) throw new Error('缺少 bili_jct（未登录或登录态过期），无法执行写操作');
   return withBackoff(() => call(`${API}/x/v3/fav/resource/batch-del`, {
     method: 'POST',
     cookies,
