@@ -1,10 +1,11 @@
-// Orchestrates one tidy run: fetch -> classify -> build preview plan.
+// Orchestrates one tidy run: fetch -> classify (with cache) -> build preview plan.
 // Execution (create/move/remove) happens only after explicit user confirmation.
 
 import { getBilibiliCookies, isLoggedIn } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders, listFolderContents } from './bilibili-favorites.js';
 import { classifyBatch } from './classifier.js';
+import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
 import { loadConfig } from '../shared/config.js';
 
 export async function buildPlan(sourceFolderIds) {
@@ -30,15 +31,24 @@ export async function buildPlan(sourceFolderIds) {
   }
 
   const existing = folders.filter((f) => !sourceIds.has(f.id));
-  const batches = [];
-  for (let i = 0; i < entries.length; i += cfg.batchSize) {
-    batches.push(entries.slice(i, i + cfg.batchSize));
+
+  // O2: reuse cached verdicts, only send uncached entries to the LLM.
+  const cache = await loadVerdictCache();
+  const verdicts = new Array(entries.length);
+  const freshIdx = [];
+  entries.forEach((e, i) => {
+    const hit = e.bvid ? cache[e.bvid] : undefined;
+    if (hit) verdicts[i] = { index: i, category: hit.category, confidence: hit.confidence, reason: `${hit.reason}（缓存）` };
+    else freshIdx.push(i);
+  });
+
+  for (let start = 0; start < freshIdx.length; start += cfg.batchSize) {
+    const slice = freshIdx.slice(start, start + cfg.batchSize);
+    const batchEntries = slice.map((i) => entries[i]);
+    const batchVerdicts = await classifyBatch(batchEntries, existing, cfg);
+    batchVerdicts.forEach((v, j) => { verdicts[slice[j]] = v; });
+    await saveVerdicts(batchEntries, batchVerdicts);
   }
-  const verdictGroups = [];
-  for (const batch of batches) {
-    verdictGroups.push(await classifyBatch(batch, existing, cfg));
-  }
-  const verdicts = verdictGroups.flat();
 
   return assemblePlan({ cfg, cookies, mid, folders, entries, verdicts });
 }
