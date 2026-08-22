@@ -213,4 +213,10 @@ $('export').addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(url);
 });
+// 刷新：重新读 Cookie 与收藏夹（登录/重载扩展后无需重开侧栏）
+$('reload').addEventListener('click', async () => {
+  $('folders').textContent = '加载收藏夹中…';
+  await loadFolders();
+});
+
 loadFolders();
