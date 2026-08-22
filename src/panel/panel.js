@@ -121,7 +121,6 @@ function logLine(text, cls = 'log-info') {
 function clearLog() {
   const box = $('log');
   box.textContent = '';
-  box.hidden = true;
 }
 
 // 一键整理：分批分类 + 直接执行移动，无需逐条确认。
@@ -130,6 +129,7 @@ $('scan').addEventListener('click', async () => {
   if (!ids.length) return;
   setBusy(true);
   clearLog();
+  logLine(`[开始] 整理 ${ids.length} 个源夹`, 'log-info');
   const prog = (msg) => {
     if (msg?.type === 'classifyProgress') {
       setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
