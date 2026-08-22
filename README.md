@@ -1,0 +1,37 @@
+# BilibiliFavoriteTidy
+
+B 站收藏夹自动分类整理浏览器插件（仅 Chromium / MV3）。
+
+LLM 依据条目元数据（标题、简介、UP 主、时长）判断归属，将收藏移入语义最贴合的已有收藏夹；都不合适时提出新类别名并自动创建同名私密收藏夹。低置信条目默认留在源夹原地，可选「杂项」收藏夹兜底。所有写操作前强制预览确认。
+
+## 安装
+
+1. 克隆本仓库
+2. 打开 `chrome://extensions` → 开启「开发者模式」→ 「加载已解压的扩展程序」→ 选择本目录
+3. 登录 bilibili.com（插件复用浏览器登录态 Cookie）
+
+## 使用
+
+1. 点击工具栏图标，勾选要整理的源夹（默认收藏夹为主）
+2. 「分析并生成预览」→ 核对计划表（目标夹 / 置信度 / 理由）
+3. 「确认执行」→ 新建缺失收藏夹并批量移动
+
+## 设置
+
+选项页配置 OpenAI 兼容端点：
+
+| 配置 | 说明 |
+|---|---|
+| Base URL | 如 `https://api.deepseek.com/v1` |
+| API Key | 仅存本机；标题与简介会发送至该服务 |
+| 模型名 | 如 `deepseek-chat` |
+| 置信度阈值 | 低于该值的条目留在源夹（默认 0.6） |
+| 杂项收藏夹 | 可选开关，弱置信条目的独立兜底去处 |
+
+## 设计决策
+
+见 [docs/adr/](docs/adr/)；领域术语见 [CONTEXT.md](CONTEXT.md)。
+
+## 接口来源
+
+[bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)：收藏夹读取 `/x/v3/fav/folder/created/list-all`、`/x/v3/fav/resource/list`；写入 `/x/v3/fav/folder/add`、`/x/v3/fav/resource/move`、`/x/v3/fav/resource/batch-del`。
