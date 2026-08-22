@@ -1,7 +1,7 @@
 import { getBilibiliCookies, isLoggedIn } from '../background/bilibili-cookies.js';
 import { listOwnFolders } from '../background/bilibili-favorites.js';
 import { getMyMid } from '../background/bilibili-user.js';
-import { loadConfig } from '../shared/config.js';
+import { loadConfig, ensureLlmOriginAllowed } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { plan: null, threshold: 0.6 };
@@ -130,6 +130,16 @@ $('scan').addEventListener('click', async () => {
   setBusy(true);
   clearLog();
   logLine(`[开始] 整理 ${ids.length} 个源夹`, 'log-info');
+  // permissions.request 需要用户手势上下文：必须在面板点击内发起，
+  // 放到 service worker 里弹窗不会出现，fetch 依旧被 CORS 拦截。
+  try {
+    const cfg = await loadConfig();
+    await ensureLlmOriginAllowed(cfg.llmBaseUrl);
+  } catch (err) {
+    setStatus(`失败: ${err.message}`);
+    setBusy(false);
+    return;
+  }
   const prog = (msg) => {
     if (msg?.type === 'classifyProgress') {
       setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
