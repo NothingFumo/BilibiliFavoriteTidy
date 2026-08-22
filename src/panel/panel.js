@@ -37,6 +37,14 @@ async function loadFolders() {
   }
 }
 
+function selectedIds() {
+  return [...document.querySelectorAll('#folders input:checked')].map((i) => Number(i.value));
+}
+
+function refreshButtons() {
+  $('scan').disabled = !selectedIds().length;
+}
+
 function renderPlan(plan) {
   const view = $('view-plan');
   view.textContent = '';
