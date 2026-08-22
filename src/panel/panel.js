@@ -147,6 +147,7 @@ async function runPlan(plan) {
       : `全部完成，共处理 ${resp.result.results.length} 条`);
     state.lastResult = resp.result;
     $('retry').hidden = !failed.length;
+    $('export').hidden = false;
     return true;
   } catch (err) {
     setStatus(`执行失败: ${err.message}`);
@@ -189,5 +190,26 @@ $('settings').addEventListener('click', () => {
 $('settings-close').addEventListener('click', () => {
   $('settings-overlay').classList.remove('open');
   loadFolders(); // settings may have changed LLM config; refresh nothing critical but stay consistent
+});
+
+// O6: export the last execution report as CSV (Excel-friendly BOM + CRLF).
+$('export').addEventListener('click', () => {
+  const last = state.lastResult;
+  if (!last) return;
+  const esc = (s) => `"${String(s ?? '').replaceAll('"', '""')}"`;
+  const rows = [['标题', 'bvid', '源夹ID', '目标夹', '置信度', '理由', '结果', '错误']];
+  for (const r of last.results) {
+    rows.push([
+      r.entry?.title, r.entry?.bvid, r.entry?.fromFolderId, r.toFolderTitle,
+      r.confidence, r.reason, r.ok ? '成功' : '失败', r.error ?? '',
+    ]);
+  }
+  const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `tidy-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 });
 loadFolders();
