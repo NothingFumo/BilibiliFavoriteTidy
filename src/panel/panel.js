@@ -225,21 +225,39 @@ $('scan').addEventListener('click', async () => {
         logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
         if (!v.category) { skipCount++; continue; } // 无类别留原地
 
-        // 目标夹不存在则建
-        if (init?.ok && !folderByTitle[v.category] && !created[v.category]) {
+        // 目标夹不存在则建：优先页面 UI（无风控），失败回退接口
+        if (!folderByTitle[v.category] && !created[v.category]) {
           setStatus(`第${pageNo}页 新建收藏夹「${v.category}」`);
           let cr = null;
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: v.category, cookies: init.cookies });
-            if (cr.ok) break;
-            if (!/412/.test(cr.error) || attempt === 3) break;
-            logLine(`⏳ 建夹风控，冷却 15 秒（${attempt}/3）`, 'log-info');
-            await new Promise((r) => setTimeout(r, 15000));
+
+          // 路线1：页面 UI 建夹
+          try {
+            cr = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_CREATE_FOLDER', title: v.category });
+            if (cr.ok) {
+              // UI 建夹拿不到 mlid——刷新夹映射
+              const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true });
+              if (ref.ok) Object.assign(folderByTitle, ref.folderByTitle);
+              created[v.category] = folderByTitle[v.category] ?? 'ui';
+              logLine(`[建夹·UI] 「${v.category}」成功`, 'log-ok');
+            } else {
+              logLine(`[建夹·UI] 失败：${cr.error}，改用接口…`, 'log-info');
+            }
+          } catch { /* 页面不在/未注入，走接口 */ }
+
+          // 路线2：接口建夹 + 412 冷却重试
+          if (!cr?.ok) {
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: v.category, cookies: init.cookies });
+              if (cr.ok) break;
+              if (!/412/.test(cr.error) || attempt === 3) break;
+              logLine(`⏳ 建夹风控，冷却 15 秒（${attempt}/3）`, 'log-info');
+              await new Promise((r) => setTimeout(r, 15000));
+            }
+            if (!cr.ok) { logLine(`✗ 建夹失败「${v.category}」：${cr.error}`, 'log-fail'); continue; }
+            created[v.category] = cr.id;
+            logLine(`[建夹·接口] 「${v.category}」成功`, 'log-ok');
           }
-          if (!cr.ok) { logLine(`✗ 建夹失败「${v.category}」：${cr.error}`, 'log-fail'); continue; }
-          created[v.category] = cr.id;
-          folderByTitle[v.category] = cr.id;
-          logLine(`[建夹] 「${v.category}」成功`, 'log-ok');
+          folderByTitle[v.category] = folderByTitle[v.category] ?? cr.id;
         }
 
         setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);

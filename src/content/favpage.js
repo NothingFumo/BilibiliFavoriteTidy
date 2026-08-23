@@ -182,6 +182,12 @@
           return;
         }
 
+        if (msg.type === 'FAV_CREATE_FOLDER') {
+          await uiCreateFolder(msg.title);
+          sendResponse({ ok: true });
+          return;
+        }
+
         if (msg.type === 'FAV_MOVE_BY_INDEX') {
           // 处理完本页后 SPA 会重渲染，每次都按最新 DOM 取卡片
           const card = getItemCards()[msg.index];
