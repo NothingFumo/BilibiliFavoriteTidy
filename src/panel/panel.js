@@ -189,7 +189,7 @@ $('scan').addEventListener('click', async () => {
         processed.add(entry.title);
         setStatus(`第${pageNo}页 分类：${entry.title}`);
         // 元数据补全：分区/完整简介/精确时长 + 标签（view+tags 接口）
-        setStatus(`${label} 获取详情：${entry.title}`);
+        setStatus(`获取详情：${entry.title}`);
         const en = await chrome.runtime.sendMessage({
           type: 'enrichEntry',
           entry: { title: entry.title, bvid: entry.bvid, intro: '', upper: { name: entry.up ?? '' }, duration: null },
