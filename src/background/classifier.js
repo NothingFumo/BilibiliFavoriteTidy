@@ -42,19 +42,25 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
 }
 
 async function chatCompletion(config, prompt) {
-  const resp = await fetch(`${config.llmBaseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${config.llmApiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.llmModel,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0,
-    }),
-  });
-  if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${await resp.text()}`);
+  let resp;
+  try {
+    resp = await fetch(`${config.llmBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${config.llmApiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.llmModel,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0,
+      }),
+    });
+  } catch (err) {
+    // TypeError: Failed to fetch == CORS 拦截或网络不可达
+    throw new Error(`无法连接 LLM 端点（${err.message}）。若为 CORS 拦截：该端点未返回跨域头，扩展无法直连，请换支持 CORS 的服务。`);
+  }
+  if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
   const json = await resp.json();
   return json.choices?.[0]?.message?.content ?? '';
 }

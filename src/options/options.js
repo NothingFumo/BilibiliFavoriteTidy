@@ -26,7 +26,6 @@ $('save').addEventListener('click', async () => {
 });
 
 $('test').addEventListener('click', async () => {
-  // 用户必须显式填写三项；不再有任何预置厂商端点，杜绝误授权 deepseek 等。
   const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
   const llmApiKey = $('llmApiKey').value.trim();
   const llmModel = $('llmModel').value.trim();
@@ -34,8 +33,27 @@ $('test').addEventListener('click', async () => {
     $('testStatus').textContent = '失败：Base URL / API Key / 模型名 均为必填';
     return;
   }
+  await saveConfig({ llmBaseUrl, llmApiKey, llmModel });
   $('testStatus').textContent = '测试中…';
-  const resp = await chrome.runtime.sendMessage({ type: 'testLlm' });
-  $('testStatus').textContent = resp.ok ? `连接成功（模型 ${resp.model}）` : `失败：${resp.error}`;
+  const t0 = Date.now();
+  try {
+    // 直接在页面上下文请求：结果与 SW 相同，但错误信息不经过消息通道，绝不无声。
+    const resp = await fetch(`${llmBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmApiKey}` },
+      body: JSON.stringify({ model: llmModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
+    });
+    const ms = Date.now() - t0;
+    if (!resp.ok) {
+      const body = (await resp.text()).slice(0, 160);
+      $('testStatus').textContent = `HTTP ${resp.status}（${ms}ms）：${body}`;
+      return;
+    }
+    const json = await resp.json();
+    const got = json.choices?.[0]?.message?.content;
+    $('testStatus').textContent = `连接成功（${ms}ms，模型 ${json.model ?? llmModel}${got != null ? '，返回正常' : ''}）`;
+  } catch (err) {
+    $('testStatus').textContent = `网络失败：${err.message}。多为端点不带 CORS 头（扩展无该域权限时被浏览器拦截），请换支持 CORS 的端点或本地代理。`;
+  }
 });
 
