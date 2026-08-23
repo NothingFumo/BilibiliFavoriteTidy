@@ -152,11 +152,17 @@ $('scan').addEventListener('click', async () => {
     logLine(`✗ ${found.error ?? '未找到收藏夹页面'}`, 'log-fail');
     return;
   }
-  const tab = found.tab;
-
+  state.paused = false;
+  $('pause').hidden = false;
+  $('pause').textContent = '暂停';
   setBusy(true);
   clearLog();
   const results = [];
+
+  // 暂停闸门：每条处理前检查，暂停期间挂起
+  async function waitIfPaused() {
+    while (state.paused) await sleep(300);
+  }
 
   try {
     // 收藏夹清单走一次接口（建新夹需要 title->id 映射）
@@ -185,6 +191,7 @@ $('scan').addEventListener('click', async () => {
         if (!cur.ok) throw new Error(cur.error);
         const entry = cur.items.find((it) => !processed.has(it.title));
         if (!entry) break; // 本页全部处理完
+        await waitIfPaused();
 
         processed.add(entry.title);
         setStatus(`第${pageNo}页 分类：${entry.title}`);
@@ -267,8 +274,17 @@ $('scan').addEventListener('click', async () => {
     setStatus(`失败: ${err.message}`);
   } finally {
     setBusy(false);
+    state.paused = false;
+    $('pause').hidden = true;
     $('progress').textContent = '';
   }
+});
+
+// 暂停/继续：面板侧闸门，不中断流水线状态
+$('pause').addEventListener('click', () => {
+  state.paused = !state.paused;
+  $('pause').textContent = state.paused ? '继续' : '暂停';
+  setStatus(state.paused ? '已暂停' : '');
 });
 
 

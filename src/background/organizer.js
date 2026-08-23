@@ -5,6 +5,9 @@ import { getBilibiliCookies, isLoggedIn } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders, listFolderContents, createFolder, moveResources } from './bilibili-favorites.js';
 import { call } from './bilibili-api.js';
+import { loadConfig } from '../shared/config.js';
+import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
+import { classifyBatch } from './classifier.js';
 
 const API = 'https://api.bilibili.com';
 
