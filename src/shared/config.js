@@ -7,8 +7,6 @@ const DEFAULTS = Object.freeze({
   llmModel: '',
   miscFolderEnabled: false,
   miscFolderName: '杂项',
-  // Max items sent to the LLM per request.
-  batchSize: 40,
 });
 
 export async function loadConfig() {

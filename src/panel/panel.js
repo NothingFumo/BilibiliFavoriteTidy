@@ -170,26 +170,32 @@ $('scan').addEventListener('click', async () => {
 
       logLine(`[第 ${pageNo} 页] 共 ${list.items.length} 条`, 'log-info');
 
-      // 处理本页：以「标题集合」为准。移动成功后 SPA 前移补位；
+      // 处理本页：以「条目键」为准。移动成功后 SPA 前移补位；
       // 跳过的条目标记已处理，取下一条未处理的。
-      const pageTitles = new Set(list.items.map((it) => it.title));
+      // 键优先用 bvid——失效视频标题全部相同（「已失效视频」），按标题去重
+      // 会把同页其余失效卡误判为已处理。
+      const keyOf = (it) => it.bvid || `t:${it.title}`;
       const processed = new Set();
       for (;;) {
         const cur = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
         if (!cur.ok) throw new Error(cur.error);
-        const entry = cur.items.find((it) => !processed.has(it.title));
+        const entry = cur.items.find((it) => !processed.has(keyOf(it)));
         if (!entry) break; // 本页全部处理完
         await gate();
 
-        processed.add(entry.title);
+        processed.add(keyOf(entry));
 
         // 快路径：缓存命中直接出判定（省 enrich + LLM 共约 3.5s）
         const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: entry.bvid });
         let v;
         if (cv.ok && cv.hit) {
           v = { category: cv.hit.category, confidence: cv.hit.confidence, reason: `${cv.hit.reason}（缓存）` };
-          logLine(`[第${pageNo}页] 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
+        } else if (entry.dead) {
+          // 失效视频：元数据全被 B 站抹掉，分类无意义——直接移入固定「失效」夹
+          v = { category: '失效', reason: '失效视频直移' };
+          logLine(`[第${pageNo}页] 失效视频 → 「失效」`, 'log-info');
         } else {
+          // 正常条目：enrich 元数据后走 LLM 分类
           setStatus(`第${pageNo}页 获取详情：${entry.title}`);
           const en = await chrome.runtime.sendMessage({
             type: 'enrichEntry',
@@ -282,7 +288,7 @@ $('scan').addEventListener('click', async () => {
             await sleep(attempt === 1 ? 2000 : 5000);
           }
           const fresh = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
-          const idx = fresh.ok ? fresh.items.findIndex((it) => it.title === entry.title) : -1;
+          const idx = fresh.ok ? fresh.items.findIndex((it) => keyOf(it) === keyOf(entry)) : -1;
           if (idx < 0) { mResp = { ok: false, error: '条目已不在当前源夹页面' }; break; }
           mResp = await chrome.tabs.sendMessage(tab.id, {
             type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,

@@ -82,7 +82,10 @@
   function listCurrentPage() {
     return getItemCards().map((c, i) => {
       const m = cardMeta(c);
-      return { index: i, title: cardTitle(c), ...m };
+      const title = cardTitle(c);
+      // 失效视频：B 站把标题/UP/统计全部抹掉，只剩固定占位标题「已失效视频」
+      const dead = title === '已失效视频';
+      return { index: i, dead, ...m, title };
     });
   }
 

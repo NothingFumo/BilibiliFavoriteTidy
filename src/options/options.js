@@ -22,13 +22,12 @@ function renderEcho(cfg) {
     `${state} 当前生效：Base URL ${cfg.llmBaseUrl || '—'}　模型 ${cfg.llmModel || '—'}　Key ${masked}`;
   if (state === '⚠') $('configEcho').style.color = '#d97706';
 }
-
 $('save').addEventListener('click', async () => {
   const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
   const llmApiKey = $('llmApiKey').value.trim();
   const llmModel = $('llmModel').value.trim();
   if (!llmBaseUrl || !llmApiKey || !llmModel) {
-    $('status').textContent = '三项均为必填';
+    $('status').textContent = 'Base URL / API Key / 模型名 均为必填';
     $('status').style.color = '#e05252';
     return;
   }
