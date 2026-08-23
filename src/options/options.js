@@ -2,30 +2,8 @@ import { loadConfig, saveConfig } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
 
-// 预置服务商（端点均返回 CORS 头，扩展可直连；Browser-Copilot 同款思路）。
-const PROVIDERS = {
-  deepseek:   { baseUrl: 'https://api.deepseek.com/v1',      model: 'deepseek-chat' },
-  siliconflow:{ baseUrl: 'https://api.siliconflow.cn/v1',    model: 'Qwen/Qwen2.5-7B-Instruct' },
-  openrouter: { baseUrl: 'https://openrouter.ai/api/v1',     model: 'openai/gpt-4o-mini' },
-  custom:     { baseUrl: '',                                 model: '' },
-};
-
-function applyProvider(key, { force = false } = {}) {
-  const p = PROVIDERS[key] ?? PROVIDERS.custom;
-  $('baseUrlNote').textContent = key === 'custom' ? '（完全自定义）' : `（${p.baseUrl}）`;
-  if (force || !$('llmBaseUrl').value) $('llmBaseUrl').value = p.baseUrl;
-}
-
 async function init() {
   const cfg = await loadConfig();
-  // 根据已存 Base URL 反推服务商选项。
-  let provider = 'custom';
-  for (const [k, p] of Object.entries(PROVIDERS)) {
-    if (p.baseUrl && cfg.llmBaseUrl.startsWith(p.baseUrl)) { provider = k; break; }
-  }
-  $('provider').value = provider;
-  if (provider !== 'custom') $('llmModel').placeholder = PROVIDERS[provider].model;
-  applyProvider(provider);
   $('llmBaseUrl').value = cfg.llmBaseUrl;
   $('llmApiKey').value = cfg.llmApiKey;
   $('llmModel').value = cfg.llmModel;
@@ -34,14 +12,6 @@ async function init() {
   $('miscFolderEnabled').checked = cfg.miscFolderEnabled;
   $('miscFolderName').value = cfg.miscFolderName;
 }
-
-$('provider').addEventListener('change', () => {
-  const p = PROVIDERS[$('provider').value];
-  $('llmBaseUrl').value = p.baseUrl;
-  $('llmModel').value = p.model;
-  $('llmModel').placeholder = p.model || '';
-  applyProvider($('provider').value);
-});
 
 $('save').addEventListener('click', async () => {
   await saveConfig({
