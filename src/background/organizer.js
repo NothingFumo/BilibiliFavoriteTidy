@@ -1,13 +1,12 @@
 // Orchestrates one tidy run, driven step-by-step from the panel.
 // Each exported function is a SHORT operation so the service worker never
 // holds long work (MV3 kills idle SWs ~30s -> message channel would close).
-
 import { getBilibiliCookies, isLoggedIn } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders, listFolderContents, createFolder, moveResources } from './bilibili-favorites.js';
-import { classifyBatch } from './classifier.js';
-import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
-import { loadConfig } from '../shared/config.js';
+import { call } from './bilibili-api.js';
+
+const API = 'https://api.bilibili.com';
 
 export async function initRun(sourceFolderIds, { skipEntries = false } = {}) {
   // skipEntries: only resolve folder metadata (no entry fetching) — used by
@@ -61,6 +60,26 @@ export async function initRun(sourceFolderIds, { skipEntries = false } = {}) {
   };
 }
 
+// 完整元数据补全：view 接口拿分区/简介/精确时长，tags 接口拿标签。
+// 仅在页面路线（DOM 缺这些字段）且条目带 bvid 时调用；带 SESSDATA 更稳。
+export async function enrichEntry(entry, cookies) {
+  if (!entry.bvid || !entry.bvid.startsWith('BV')) return entry;
+  try {
+    const view = await call(`${API}/x/web-interface/view?bvid=${entry.bvid}`, { cookies });
+    entry.tname = view.tname ?? '';
+    entry.intro = view.desc ?? entry.intro ?? '';
+    entry.duration = view.duration ?? entry.duration ?? null;
+  } catch { /* view 失败不阻塞，保留页面字段 */ }
+  try {
+    const tags = await call(`${API}/x/tag/archive/tags?bvid=${entry.bvid}`, { cookies });
+    entry.tags = (Array.isArray(tags) ? tags : []).map((t) => t.tag_name).filter(Boolean);
+  } catch { /* tags 同上 */ }
+  return entry;
+}
+
+export async function enrichOne(msg) {
+  return enrichEntry(msg.entry, msg.cookies);
+}
 // Classify one small chunk; returns verdicts aligned to the given entries.
 export async function classifyChunk(entries, existingFolders, cfgOverride) {
   const cfg = cfgOverride ?? await loadConfig();

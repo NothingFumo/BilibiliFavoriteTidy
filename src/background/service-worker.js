@@ -2,10 +2,9 @@
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
 import { loadConfig } from '../shared/config.js';
-import { initRun, classifyChunk, ensureFolder, moveOne } from './organizer.js';
+import { initRun, classifyChunk, ensureFolder, moveOne, enrichOne } from './organizer.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
-import { listOwnFolders } from './bilibili-favorites.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   loadConfig().catch(() => {});
@@ -41,6 +40,7 @@ const handlers = {
   classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders).then((verdicts) => ({ ok: true, verdicts })),
   createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
   moveSingle: (msg) => moveOne(msg.action, msg.mid, msg.cookies).then(() => ({ ok: true })),
+  enrichEntry: (msg) => enrichOne(msg).then((entry) => ({ ok: true, entry })),
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

@@ -11,6 +11,8 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
     intro: (e.intro || '').slice(0, 200),
     upper: e.upper?.name ?? '',
     duration_sec: e.duration ?? null,
+    ...(e.tname ? { 分区: e.tname } : {}),
+    ...(e.tags?.length ? { 标签: e.tags.slice(0, 8) } : {}),
     // 页面自动化路线附加信号
     ...(e.playText ? { plays: e.playText } : {}),
     ...(e.danmakuText ? { danmaku: e.danmakuText } : {}),

@@ -188,21 +188,22 @@ $('scan').addEventListener('click', async () => {
 
         processed.add(entry.title);
         setStatus(`第${pageNo}页 分类：${entry.title}`);
-        logLine(`[第${pageNo}页] 分类 ${entry.title}`, 'log-info');
+        // 元数据补全：分区/完整简介/精确时长 + 标签（view+tags 接口）
+        setStatus(`${label} 获取详情：${entry.title}`);
+        const en = await chrome.runtime.sendMessage({
+          type: 'enrichEntry',
+          entry: { title: entry.title, bvid: entry.bvid, intro: '', upper: { name: entry.up ?? '' }, duration: null },
+          cookies: init.cookies,
+        });
+        const enriched = en.ok ? en.entry : null;
 
-        // 时长 "24:37" -> 秒；"1:02:03" 同样支持
-        const durSec = (entry.duration || '').split(':').reverse()
-          .reduce((acc, part, idx) => acc + Number(part) * 60 ** idx, 0) || null;
         const cResp = await chrome.runtime.sendMessage({
           type: 'classifyOneBatch',
-          entries: [{
+          entries: [enriched ?? {
             title: entry.title,
             intro: '',
             upper: { name: entry.up ?? '' },
-            duration: durSec,
-            favAt: entry.favAt ?? '',
-            playText: entry.play ?? '',
-            danmakuText: entry.danmaku ?? '',
+            duration: null,
             bvid: entry.bvid,
             id: -1,
             folderId: -1,
