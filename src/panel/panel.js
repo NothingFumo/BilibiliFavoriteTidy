@@ -261,7 +261,14 @@ $('scan').addEventListener('click', async () => {
         }
 
         setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);
-        const idx = cur.items.findIndex((it) => it.title === entry.title);
+        // 建夹等操作后页面可能重排——按标题重新定位索引
+        const fresh = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
+        let idx = fresh.ok ? fresh.items.findIndex((it) => it.title === entry.title) : -1;
+        if (idx < 0) {
+          logLine(`✗ ${entry.title} 在页面上未找到（可能已被移走），跳过`, 'log-fail');
+          results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: false, error: '条目已不在当前源夹页面' });
+          continue;
+        }
         const mResp = await chrome.tabs.sendMessage(tab.id, {
           type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,
         });
@@ -278,7 +285,12 @@ $('scan').addEventListener('click', async () => {
 
       logLine(`[第 ${pageNo} 页] 完成`, 'log-info');
       if (!list.hasMore) break;
-      const nxt = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_NEXT_PAGE' });
+      let nxt = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_NEXT_PAGE' });
+      if (!nxt.ok) {
+        // 建夹对话框等操作可能让分页组件失焦——重试一次
+        await sleep(1500);
+        nxt = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_NEXT_PAGE' });
+      }
       if (!nxt.ok) { logLine('✗ 翻页失败，停止', 'log-fail'); break; }
     }
 

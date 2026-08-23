@@ -114,8 +114,21 @@
       .find((b) => /确定|创建/.test(b.textContent) && !b.disabled);
     if (!confirmBtn) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('未找到确定按钮'); }
     confirmBtn.click();
-    await sleep(600); // 等 SPA 侧栏刷新出新夹
+    await sleep(800); // 等 SPA 侧栏刷新出新夹
+
+    // 建夹后 B 站常跳转到新夹页面导致源夹条目消失——回到原 favlist 页
+    const srcMatch = location.href.match(/fid=(\d+)/);
+    if (!location.href.includes('favlist') || getItemCards().length === 0) {
+      // 尝试从侧栏点回源夹
+      const restored = await waitFor(() =>
+        [...document.querySelectorAll('.fav-sidebar-item, [class*="sidebar-item"]')]
+          .find((el) => el.offsetParent !== null && getItemCardsForSidebar(el).length > 0), 3000);
+      if (restored) { restored.click(); await sleep(1000); }
+    }
+    void srcMatch;
   }
+
+  function getItemCardsForSidebar(_el) { return getItemCards(); }
 
   // ── single move via UI (real DOM: .bili-card-dropdown trigger) ──
   async function uiMoveCard(card, targetFolder) {
