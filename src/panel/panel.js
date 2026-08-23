@@ -1,7 +1,5 @@
-import { loadConfig } from '../shared/config.js';
-
 const $ = (id) => document.getElementById(id);
-const state = { plan: null, threshold: 0.6, session: null, lastResult: null };
+const state = { plan: null, session: null, lastResult: null, created: null };
 
 function setStatus(text) { $('status').textContent = text ?? ''; } // textContent: API 错误文本不可信
 
@@ -22,8 +20,6 @@ async function loadFolders() {
       row.append(cb, `${f.title} (${f.media_count})`);
       box.append(row);
     }
-    const cfg = await loadConfig();
-    state.threshold = cfg.confidenceThreshold;
   } catch (err) {
     $('folders').textContent = `加载收藏夹失败：${err.message}`;
   }
@@ -43,7 +39,7 @@ function renderPlan(plan) {
 
   for (const a of plan.actions) {
     const card = document.createElement('div');
-    card.className = 'card' + (a.confidence < state.threshold ? ' low' : '');
+    card.className = 'card';
 
     const titleRow = document.createElement('div');
     titleRow.className = 'title-row';
@@ -122,8 +118,6 @@ $('scan').addEventListener('click', async () => {
   setBusy(true);
   clearLog();
 
-  const cfg = await loadConfig();
-  const threshold = cfg.confidenceThreshold;
   const results = [];
 
   try {
@@ -153,8 +147,8 @@ $('scan').addEventListener('click', async () => {
       const v = cResp.verdicts[0];
       logLine(`${label} 判定：${v.category ?? '留在原处'}（置信度 ${Math.round(v.confidence * 100)}%）${v.reason ? ' — ' + v.reason : ''}`, 'log-info');
 
-      const action = decide(entry, v, folderByTitle, threshold);
-      if (!action.toFolderTitle) { skipCount++; continue; } // 低置信留原地
+      const action = decide(entry, v, folderByTitle);
+      if (!action.toFolderTitle) { skipCount++; continue; } // LLM 判定无类别则留原地
 
       // 2b. 目标夹不存在则先建
       let dstId = action.toFolderId;
@@ -211,10 +205,9 @@ $('scan').addEventListener('click', async () => {
 function pick(e) {
   return { id: e.id, bvid: e.bvid ?? String(e.id), title: e.title, upper: e.upper?.name ?? '', fromFolderId: e.folderId };
 }
-
-function decide(entry, v, folderByTitle, threshold) {
-  let targetTitle = null;
-  if (v.category && v.confidence >= threshold) targetTitle = v.category;
+function decide(entry, v, folderByTitle) {
+  // 直接信任 LLM 判定：有类别就归，无类别留原地。
+  const targetTitle = v.category ?? null;
   return {
     entry: pick(entry),
     toFolderTitle: targetTitle,
@@ -229,7 +222,7 @@ function renderResults(results, total, skipped) {
   view.textContent = '';
   for (const r of results) {
     const card = document.createElement('div');
-    card.className = 'card' + ((r.confidence ?? 1) < state.threshold || !r.ok ? ' low' : '');
+    card.className = 'card' + (!r.ok ? ' low' : '');
     const row = document.createElement('div');
     row.className = 'title-row';
     const link = document.createElement('a');
