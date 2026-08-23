@@ -9,7 +9,24 @@ import { classifyBatch } from './classifier.js';
 import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
 import { loadConfig } from '../shared/config.js';
 
-export async function initRun(sourceFolderIds) {
+export async function initRun(sourceFolderIds, { skipEntries = false } = {}) {
+  // skipEntries: only resolve folder metadata (no entry fetching) — used by
+  // the pure-UI pipeline which reads entries from the page DOM instead.
+  if (skipEntries) {
+    const cfg0 = await loadConfig();
+    const cookies0 = await getBilibiliCookies();
+    const mid0 = await getMyMid(cookies0);
+    const folders = await listOwnFolders(cookies0, mid0);
+    return {
+      ok: true,
+      cookies: cookies0,
+      mid: mid0,
+      existing: folders,
+      folderByTitle: Object.fromEntries(folders.map((f) => [f.title, f.id])),
+      entries: [],
+      cfg: cfg0,
+    };
+  }
   const cfg = await loadConfig();
   if (!cfg.llmBaseUrl || !cfg.llmApiKey || !cfg.llmModel) {
     throw new Error('LLM 未配置：请先在设置页填写 Base URL / API Key / 模型名');
