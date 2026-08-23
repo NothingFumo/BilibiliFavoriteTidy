@@ -38,8 +38,6 @@ $('save').addEventListener('click', async () => {
   renderEcho(await loadConfig());
   setTimeout(() => { $('status').textContent = ''; }, 2000);
 });
-
-
 $('test').addEventListener('click', async () => {
   const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
   const llmApiKey = $('llmApiKey').value.trim();
@@ -87,4 +85,6 @@ function setTest(kind, text) {
   el.textContent = text;
   el.style.color = kind === 'ok' ? '#16a34a' : kind === 'fail' ? '#e05252' : 'inherit';
 }
+
+init(); // 打开设置页即回显已保存的 LLM 配置到输入框
 
