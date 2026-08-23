@@ -162,7 +162,15 @@ $('scan').addEventListener('click', async () => {
         if (created[action.toFolderTitle]) dstId = created[action.toFolderTitle];
         else {
           setStatus(`${label} 新建收藏夹「${action.toFolderTitle}」`);
-          const cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: action.toFolderTitle, cookies });
+          let cr = null;
+          // 风控冷却重试：412 时等 15s 再试，最多 3 次
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: action.toFolderTitle, cookies });
+            if (cr.ok) break;
+            if (!/412/.test(cr.error) || attempt === 3) break;
+            logLine(`⏳ 建夹触发风控，冷却 15 秒后重试（${attempt}/3）`, 'log-info');
+            await new Promise((r) => setTimeout(r, 15000));
+          }
           if (!cr.ok) { logLine(`✗ 建夹失败「${action.toFolderTitle}」：${cr.error}`, 'log-fail'); results.push({ entry: pick(entry), toFolderTitle: action.toFolderTitle, ok: false, error: cr.error }); continue; }
           created[action.toFolderTitle] = cr.id; dstId = cr.id;
           logLine(`[建夹] 「${action.toFolderTitle}」创建成功`, 'log-ok');

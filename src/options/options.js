@@ -4,26 +4,27 @@ const $ = (id) => document.getElementById(id);
 
 async function init() {
   const cfg = await loadConfig();
+  // 回显当前配置，含脱敏 Key（只显示尾 4 位）
   $('llmBaseUrl').value = cfg.llmBaseUrl;
   $('llmApiKey').value = cfg.llmApiKey;
   $('llmModel').value = cfg.llmModel;
-  $('confidenceThreshold').value = cfg.confidenceThreshold;
-  $('batchSize').value = cfg.batchSize;
-  $('miscFolderEnabled').checked = cfg.miscFolderEnabled;
-  $('miscFolderName').value = cfg.miscFolderName;
+  const masked = cfg.llmApiKey ? `（已配置：...${cfg.llmApiKey.slice(-4)}）` : '（未配置）';
+  $('configEcho').textContent = `Base URL：${cfg.llmBaseUrl || '—'}　模型：${cfg.llmModel || '—'}　Key ${masked}`;
 }
 
 $('save').addEventListener('click', async () => {
-  await saveConfig({
-    llmBaseUrl: $('llmBaseUrl').value.trim().replace(/\/+$/, ''),
-    llmApiKey: $('llmApiKey').value.trim(),
-    llmModel: $('llmModel').value.trim(),
-    confidenceThreshold: Number($('confidenceThreshold').value) || 0.6,
-    batchSize: Number($('batchSize').value) || 40,
-    miscFolderEnabled: $('miscFolderEnabled').checked,
-    miscFolderName: $('miscFolderName').value.trim() || '杂项',
-  });
+  const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
+  const llmApiKey = $('llmApiKey').value.trim();
+  const llmModel = $('llmModel').value.trim();
+  if (!llmBaseUrl || !llmApiKey || !llmModel) {
+    $('status').textContent = '三项均为必填';
+    $('status').style.color = '#e05252';
+    return;
+  }
+  await saveConfig({ llmBaseUrl, llmApiKey, llmModel });
   $('status').textContent = '已保存';
+  $('status').style.color = '#16a34a';
+  init(); // 刷新回显
   setTimeout(() => { $('status').textContent = ''; }, 2000);
 });
 

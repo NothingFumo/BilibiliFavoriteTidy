@@ -44,27 +44,8 @@
       <input type="text" id="llmModel" placeholder="provider-model-id" required />
     </label>
     <button id="test" type="button" style="margin-top:0.75rem">测试连接</button><span id="testStatus" class="hint"></span>
+    <div class="hint" id="configEcho" style="margin-top:0.6rem"></div>
   </fieldset>
-
-  <fieldset id="tidy">
-    <legend>整理行为</legend>
-    <div class="row">
-      <label>置信度阈值（低于则留在源夹）
-        <input type="number" id="confidenceThreshold" min="0" max="1" step="0.05" />
-      </label>
-      <label>单次 LLM 批量条目数
-        <input type="number" id="batchSize" min="10" max="80" step="10" />
-      </label>
-    </div>
-    <label>
-      <input type="checkbox" id="miscFolderEnabled" />
-      启用「杂项」收藏夹兜底（关闭时低置信条目留在源夹原地）
-    </label>
-    <label>杂项收藏夹名称
-      <input type="text" id="miscFolderName" />
-    </label>
-  </fieldset>
-
   <button id="save">保存</button><span id="status"></span>
 
   <script type="module" src="options.js"></script>

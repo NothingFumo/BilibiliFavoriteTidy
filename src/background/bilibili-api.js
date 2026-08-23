@@ -1,7 +1,7 @@
 // Rate limiter + risk-control backoff for Bilibili web API calls.
 // All writes and paged reads funnel through `call` so pacing is centralized.
 
-const MIN_INTERVAL_MS = 1000; // >=1s between requests
+const MIN_INTERVAL_MS = 1200; // 写接口风控底线；连续建夹时 1s 仍会触发 412
 const RISK_CODES = new Set([412, -352, -412]); // HTTP 412 / bilibili risk codes
 
 let lastCallAt = 0;
@@ -18,7 +18,7 @@ async function pace() {
 }
 
 // Exponential backoff on rate-limit / risk responses.
-export async function withBackoff(fn, { maxRetries = 3, baseDelayMs = 2000 } = {}) {
+export async function withBackoff(fn, { maxRetries = 4, baseDelayMs = 3000 } = {}) {
   let attempt = 0;
   for (;;) {
     try {
