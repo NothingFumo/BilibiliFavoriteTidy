@@ -64,26 +64,12 @@
     return true;
   }
 
-  // Walk every page and collect {index, title} per page position.
-  async function listAllEntries(onProgress) {
-    const all = [];
-    for (;;) {
-      await waitFor(() => getItemCards().length > 0, 8000);
-      const cards = getItemCards();
-      cards.forEach((c, i) => all.push({ pageIndex: i, title: cardTitle(c) }));
-      onProgress?.(all.length);
-      if (!(await gotoNextPage())) break;
-    }
-    // back to first page for subsequent moves
-    const first = pageButtons().find((b) => b.textContent.trim() === '1' && !b.disabled);
-    if (first) {
-      const before = activePageBtn()?.textContent;
-      first.click();
-      await waitFor(() => activePageBtn()?.textContent !== before, 6000);
-      await sleep(500);
-    }
-    return all;
+  // 当前页条目清单（不做翻页——翻页由面板在处理完本页后显式驱动）
+  function listCurrentPage() {
+    return getItemCards().map((c, i) => ({ index: i, title: cardTitle(c) }));
   }
+
+  function hasMorePages() { return Boolean(nextButton()); }
 
   // ── single move via UI (real DOM: .bili-card-dropdown trigger) ──
   async function uiMoveCard(card, targetFolder) {
@@ -139,27 +125,25 @@
           return;
         }
 
-        if (msg.type === 'FAV_LIST_ALL') {
-          const items = await listAllEntries(msg.onProgress);
-          sendResponse({ ok: true, items });
+        // 当前页条目 + 是否还有下一页
+        if (msg.type === 'FAV_LIST_CURRENT') {
+          sendResponse({ ok: true, items: listCurrentPage(), hasMore: hasMorePages() });
           return;
         }
 
-        if (msg.type === 'FAV_MOVE_BY_TITLE') {
-          // find on current page first; otherwise walk pages until found
-          let card = getItemCards().find((c) => cardTitle(c) === msg.title);
-          if (!card) {
-            let found = false;
-            for (;;) {
-              if (!(await gotoNextPage())) break;
-              card = getItemCards().find((c) => cardTitle(c) === msg.title);
-              if (card) { found = true; break; }
-            }
-            if (!found) { sendResponse({ ok: false, error: `全部分页中未找到「${msg.title}」` }); return; }
-          }
+        if (msg.type === 'FAV_NEXT_PAGE') {
+          sendResponse({ ok: await gotoNextPage(), hasMore: hasMorePages() });
+          return;
+        }
+
+        if (msg.type === 'FAV_MOVE_BY_INDEX') {
+          // 处理完本页后 SPA 会重渲染，每次都按最新 DOM 取卡片
+          const card = getItemCards()[msg.index];
+          if (!card) { sendResponse({ ok: false, error: `页面上找不到第 ${msg.index} 个条目` }); return; }
+          const title = cardTitle(card);
           await uiMoveCard(card, msg.targetFolder);
           await sleep(400); // SPA re-render after move
-          sendResponse({ ok: true });
+          sendResponse({ ok: true, title });
           return;
         }
 

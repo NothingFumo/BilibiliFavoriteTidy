@@ -111,6 +111,8 @@ function clearLog() {
   box.textContent = '';
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // 定位收藏页标签页；content script 未注入（旧标签页/插件重载后）时补注入。
 async function findFavlistTab() {
   let [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*/favlist*' });
@@ -157,78 +159,95 @@ $('scan').addEventListener('click', async () => {
   const results = [];
 
   try {
-    // ── 阶段1：从页面读取全部条目（含自动翻页），零 API ──
-    logLine('[阶段] 从收藏页读取全部条目（自动翻页中）…', 'log-info');
-    const list = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_ALL' });
-    if (!list.ok) throw new Error(list.error);
-    const entries = list.items; // [{pageIndex, title}]
-    logLine(`[拉取] 共 ${entries.length} 条条目`, 'log-info');
-    if (!entries.length) { setStatus('源夹为空'); showView('select'); return; }
-
-    // 收藏夹清单仍走一次接口（面板需要 title->id 建新夹映射）
+    // 收藏夹清单走一次接口（建新夹需要 title->id 映射）
     const init = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
     const existing = init?.ok ? init.existing : [];
     const folderByTitle = init?.ok ? init.folderByTitle : {};
 
-    // ── 阶段2：逐条处理（分类 → 建夹 → UI 移动）──
-    let created = {}; // title -> id
-    let okCount = 0;
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      const label = `[${i + 1}/${entries.length}]`;
+    // ── 一页一页处理：分类→移动本页全部条目，再翻下一页 ──
+    let pageNo = 0;
+    let okCount = 0, skipCount = 0;
+    let created = {}; // category -> id
+    for (;;) {
+      pageNo += 1;
+      const list = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
+      if (!list.ok) throw new Error(list.error);
+      if (!list.items.length) break; // 空页=到底
 
-      // 2a. 分类（元数据只有标题；intro/UP 主页面 DOM 不提供）
-      setStatus(`${label} 分类中：${entry.title}`);
-      logLine(`${label} 分类 ${entry.title}`, 'log-info');
-      const cResp = await chrome.runtime.sendMessage({
-        type: 'classifyOneBatch',
-        entries: [{ title: entry.title, intro: '', upper: { name: '' }, duration: null, bvid: `page-${i}`, id: -1, folderId: -1 }],
-        existingFolders: existing,
-      });
-      if (!cResp.ok) { logLine(`✗ ${label} 分类失败：${cResp.error}（跳过）`, 'log-fail'); continue; }
-      const v = cResp.verdicts[0];
-      logLine(`${label} 判定：${v.category ?? '留在原处'} — ${v.reason ?? ''}`, 'log-info');
-      if (!v.category) { continue; } // LLM 判定无类别则留原地
+      logLine(`[第 ${pageNo} 页] 共 ${list.items.length} 条`, 'log-info');
 
-      // 2b. 目标夹不存在则先建（建夹无 UI 入口，保留接口）
-      if (init?.ok && !folderByTitle[v.category] && !created[v.category]) {
-        setStatus(`${label} 新建收藏夹「${v.category}」`);
-        let cr = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: v.category, cookies: init.cookies });
-          if (cr.ok) break;
-          if (!/412/.test(cr.error) || attempt === 3) break;
-          logLine(`⏳ 建夹触发风控，冷却 15 秒后重试（${attempt}/3）`, 'log-info');
-          await new Promise((r) => setTimeout(r, 15000));
+      // 处理本页：以「标题集合」为准。移动成功后 SPA 前移补位；
+      // 跳过的条目标记已处理，取下一条未处理的。
+      const pageTitles = new Set(list.items.map((it) => it.title));
+      const processed = new Set();
+      for (;;) {
+        const cur = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
+        if (!cur.ok) throw new Error(cur.error);
+        const entry = cur.items.find((it) => !processed.has(it.title));
+        if (!entry) break; // 本页全部处理完
+
+        processed.add(entry.title);
+        setStatus(`第${pageNo}页 分类：${entry.title}`);
+        logLine(`[第${pageNo}页] 分类 ${entry.title}`, 'log-info');
+
+        const cResp = await chrome.runtime.sendMessage({
+          type: 'classifyOneBatch',
+          entries: [{ title: entry.title, intro: '', upper: { name: '' }, duration: null, bvid: '', id: -1, folderId: -1 }],
+          existingFolders: existing,
+        });
+        if (!cResp.ok) {
+          logLine(`✗ 分类失败：${cResp.error}（跳过）`, 'log-fail');
+          skipCount++;
+          continue;
         }
-        if (!cr.ok) { logLine(`✗ 建夹失败「${v.category}」：${cr.error}`, 'log-fail'); continue; }
-        created[v.category] = cr.id;
-        folderByTitle[v.category] = cr.id;
-        logLine(`[建夹] 「${v.category}」创建成功`, 'log-ok');
+        const v = cResp.verdicts[0];
+        logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
+        if (!v.category) { skipCount++; continue; } // 无类别留原地
+
+        // 目标夹不存在则建
+        if (init?.ok && !folderByTitle[v.category] && !created[v.category]) {
+          setStatus(`第${pageNo}页 新建收藏夹「${v.category}」`);
+          let cr = null;
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: v.category, cookies: init.cookies });
+            if (cr.ok) break;
+            if (!/412/.test(cr.error) || attempt === 3) break;
+            logLine(`⏳ 建夹风控，冷却 15 秒（${attempt}/3）`, 'log-info');
+            await new Promise((r) => setTimeout(r, 15000));
+          }
+          if (!cr.ok) { logLine(`✗ 建夹失败「${v.category}」：${cr.error}`, 'log-fail'); continue; }
+          created[v.category] = cr.id;
+          folderByTitle[v.category] = cr.id;
+          logLine(`[建夹] 「${v.category}」成功`, 'log-ok');
+        }
+
+        setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);
+        const idx = cur.items.findIndex((it) => it.title === entry.title);
+        const mResp = await chrome.tabs.sendMessage(tab.id, {
+          type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,
+        });
+        if (!mResp.ok) {
+          logLine(`✗ ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
+          results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: false, error: mResp.error });
+        } else {
+          logLine(`✓ ${entry.title} → ${v.category}`, 'log-ok');
+          results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: true });
+          okCount++;
+        }
+        $('progress').textContent = `${okCount}`;
       }
 
-      // 2c. 移动：纯页面 UI 自动化（按标题查找 + 自动翻页）
-      setStatus(`${label} 移动：${entry.title} → ${v.category}`);
-      const mResp = await chrome.tabs.sendMessage(tab.id, {
-        type: 'FAV_MOVE_BY_TITLE', title: entry.title, targetFolder: v.category,
-      });
-      if (!mResp.ok) {
-        logLine(`✗ [${i + 1}/${entries.length}] ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
-        results.push({ entry: { bvid: `page-${i}`, title: entry.title }, toFolderTitle: v.category, ok: false, error: mResp.error });
-      } else {
-        logLine(`✓ [${i + 1}/${entries.length}] ${entry.title} → ${v.category}`, 'log-ok');
-        results.push({ entry: { bvid: `page-${i}`, title: entry.title }, toFolderTitle: v.category, ok: true });
-        okCount++;
-      }
-      $('progress').textContent = `${okCount}/${entries.length}`;
+      logLine(`[第 ${pageNo} 页] 完成`, 'log-info');
+      if (!list.hasMore) break;
+      const nxt = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_NEXT_PAGE' });
+      if (!nxt.ok) { logLine('✗ 翻页失败，停止', 'log-fail'); break; }
     }
 
-    // ── 阶段3：汇总 ──
     state.lastResult = { results };
     renderResults(results);
     showView('report');
     $('retry').hidden = !results.some((r) => !r.ok);
-    setStatus(`完成：成功 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${entries.length - results.length}`);
+    setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount}`);
   } catch (err) {
     setStatus(`失败: ${err.message}`);
   } finally {
@@ -236,6 +255,7 @@ $('scan').addEventListener('click', async () => {
     $('progress').textContent = '';
   }
 });
+
 
 
 function renderResults(results, total, skipped) {
@@ -271,7 +291,8 @@ $('retry').addEventListener('click', async () => {
   let fixed = 0;
   for (const r of failed) {
     setStatus(`重试：${r.entry.title}`);
-    const mResp = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_MOVE_BY_TITLE', title: r.entry.title, targetFolder: r.toFolderTitle });
+    // 失败条目仍在源夹某页：逐页找它（重试量小，可接受）
+    const mResp = await retryMoveByTitle(tab.id, r.entry.title, r.toFolderTitle);
     if (mResp.ok) { fixed++; r.ok = true; logLine(`✓ 重试成功 ${r.entry.title} → ${r.toFolderTitle}`, 'log-ok'); }
     else logLine(`✗ 重试仍失败 ${r.entry.title}：${mResp.error}`, 'log-fail');
   }
@@ -279,6 +300,21 @@ $('retry').addEventListener('click', async () => {
   if (!state.lastResult.results.some((x) => !x.ok)) $('retry').hidden = true;
   setStatus(`重试完成：${fixed}/${failed.length} 成功`);
 });
+
+// 重试辅助：逐页找标题对应的卡片并移动（重试量小）。
+async function retryMoveByTitle(tabId, title, targetFolder) {
+  for (;;) {
+    const cur = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' });
+    if (!cur.ok) return { ok: false, error: cur.error };
+    const hit = cur.items.find((it) => it.title === title);
+    if (hit) {
+      return chrome.tabs.sendMessage(tabId, { type: 'FAV_MOVE_BY_INDEX', index: hit.index, targetFolder });
+    }
+    if (!cur.hasMore) return { ok: false, error: `全部分页未找到「${title}」` };
+    const nxt = await chrome.tabs.sendMessage(tabId, { type: 'FAV_NEXT_PAGE' });
+    if (!nxt.ok) return { ok: false, error: '翻页失败' };
+  }
+}
 
 $('back').addEventListener('click', () => { showView('select'); refreshButtons(); });
 
