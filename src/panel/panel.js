@@ -13,11 +13,18 @@ async function loadFolders() {
     for (const f of resp.folders) {
       const row = document.createElement('label');
       row.className = 'folder';
+      row.dataset.folderId = f.id;
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.value = f.id;
       cb.addEventListener('change', refreshButtons);
-      row.append(cb, `${f.title} (${f.media_count})`);
+      const label = document.createElement('span');
+      label.textContent = `${f.title} `;
+      const count = document.createElement('b');
+      count.className = 'folder-count';
+      count.dataset.count = f.media_count;
+      count.textContent = `(${f.media_count})`;
+      row.append(cb, label, count);
       box.append(row);
     }
   } catch (err) {
@@ -25,6 +32,24 @@ async function loadFolders() {
   }
 }
 
+
+// 实时同步源夹/目标夹显示数量（B 站 media_count 有延迟，本地即时增减）
+function adjustCounts(srcFolderId, srcDelta, targetTitle, dstDelta) {
+  const rows = document.querySelectorAll('#folders .folder');
+  for (const row of rows) {
+    const id = Number(row.dataset.folderId);
+    const title = row.querySelector('span')?.textContent.trim();
+    const count = row.querySelector('.folder-count');
+    if (!count) continue;
+    if (id === srcFolderId) {
+      const n = Math.max(0, (Number(count.dataset.count) || 0) + srcDelta);
+      count.dataset.count = n; count.textContent = `(${n})`;
+    } else if (targetTitle && title === targetTitle) {
+      const n = (Number(count.dataset.count) || 0) + dstDelta;
+      count.dataset.count = n; count.textContent = `(${n})`;
+    }
+  }
+}
 function selectedIds() {
   return [...document.querySelectorAll('#folders input:checked')].map((i) => Number(i.value));
 }
@@ -295,6 +320,7 @@ $('scan').addEventListener('click', async () => {
           logLine(`✓ ${entry.title} → ${v.category}`, 'log-ok');
           results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: true });
           okCount++;
+          adjustCounts(ids[0] ?? 0, -1, v.category, +1);
         }
         $('progress').textContent = `${okCount}`;
       }
