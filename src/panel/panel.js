@@ -234,11 +234,21 @@ $('scan').addEventListener('click', async () => {
           try {
             cr = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_CREATE_FOLDER', title: v.category });
             if (cr.ok) {
-              // UI 建夹拿不到 mlid——刷新夹映射
+              logLine(`[建夹·UI] 「${v.category}」成功，等待页面回到源夹…`, 'log-ok');
+              // uiCreateFolder 会 location.assign 回源夹 → 整页重载。
+              // 等待 content script 重新注入（最多 ~15s）。
+              await sleep(2500);
+              for (let w = 1; w <= 10; w++) {
+                try {
+                  const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
+                  if (pong?.ok) break;
+                } catch { /* 尚未注入完成 */ }
+                await sleep(1200);
+              }
+              // 刷新夹映射（UI 建夹拿不到 mlid）
               const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true });
               if (ref.ok) Object.assign(folderByTitle, ref.folderByTitle);
               created[v.category] = folderByTitle[v.category] ?? 'ui';
-              logLine(`[建夹·UI] 「${v.category}」成功`, 'log-ok');
             } else {
               logLine(`[建夹·UI] 失败：${cr.error}，改用接口…`, 'log-info');
             }

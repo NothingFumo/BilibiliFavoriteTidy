@@ -88,13 +88,28 @@
 
   function hasMorePages() { return Boolean(nextButton()); }
   // ── UI 建夹：点侧栏「新建收藏夹」→ 填名 → 确定 ──
+  // 建夹后 B 站 SPA 会跳转到新夹页面，源夹条目从 DOM 消失——
+  // 因此进入前记住当前 URL，建完强制导航回来并等列表渲染。
+  let sourceUrl = null; // 由 FAV_LIST_CURRENT 首次调用时记录
+
+  async function restoreSourcePage() {
+    if (sourceUrl && location.href !== sourceUrl) {
+      location.assign(sourceUrl);
+      return true; // 页面将重载，调用方需等待重新注入
+    }
+    if (getItemCards().length === 0) {
+      await sleep(1000);
+      if (getItemCards().length === 0) throw new Error('建夹后源夹列表未恢复');
+    }
+    return false;
+  }
+
   async function uiCreateFolder(title) {
     const createBtn = [...document.querySelectorAll('.fav-collapse-create, [class*="collapse-create"]')]
       .find((el) => el.offsetParent !== null && /新建收藏夹/.test(el.textContent));
     if (!createBtn) throw new Error('未找到「新建收藏夹」入口');
     createBtn.click();
 
-    // 等创建对话框（含名称输入框）
     const dialog = await waitFor(() =>
       [...document.querySelectorAll('[class*="dialog"], [class*="modal"]')]
         .filter((d) => d.offsetParent !== null)
@@ -104,7 +119,6 @@
 
     const input = dialog.querySelector('input[type="text"], input:not([type])');
     if (!input) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('对话框中无名称输入框'); }
-    // React 受控输入需要走原生 setter 再触发事件
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     setter.call(input, title);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -114,18 +128,10 @@
       .find((b) => /确定|创建/.test(b.textContent) && !b.disabled);
     if (!confirmBtn) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('未找到确定按钮'); }
     confirmBtn.click();
-    await sleep(800); // 等 SPA 侧栏刷新出新夹
+    await sleep(800);
 
-    // 建夹后 B 站常跳转到新夹页面导致源夹条目消失——回到原 favlist 页
-    const srcMatch = location.href.match(/fid=(\d+)/);
-    if (!location.href.includes('favlist') || getItemCards().length === 0) {
-      // 尝试从侧栏点回源夹
-      const restored = await waitFor(() =>
-        [...document.querySelectorAll('.fav-sidebar-item, [class*="sidebar-item"]')]
-          .find((el) => el.offsetParent !== null && getItemCardsForSidebar(el).length > 0), 3000);
-      if (restored) { restored.click(); await sleep(1000); }
-    }
-    void srcMatch;
+    // 关键：跳回源夹页面。页面会整页重载，content script 重新注入。
+    await restoreSourcePage();
   }
 
   function getItemCardsForSidebar(_el) { return getItemCards(); }
@@ -186,6 +192,8 @@
 
         // 当前页条目 + 是否还有下一页
         if (msg.type === 'FAV_LIST_CURRENT') {
+          // 首次调用记录源夹页面 URL，供建夹后跳回
+          if (!sourceUrl && getItemCards().length > 0) sourceUrl = location.href;
           sendResponse({ ok: true, items: listCurrentPage(), hasMore: hasMorePages() });
           return;
         }
