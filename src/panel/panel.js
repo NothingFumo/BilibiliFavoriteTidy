@@ -173,9 +173,28 @@ $('scan').addEventListener('click', async () => {
       action.toFolderId = dstId;
       if (dstId === entry.folderId) { skipCount++; continue; } // 已在目标位置
 
-      // 2c. 移动这一条
+      // 2c. 移动这一条：驱动收藏页 UI（content script 模拟点击），失败回退 API
       setStatus(`${label} 移动：${entry.title} → ${action.toFolderTitle}`);
-      const mResp = await chrome.runtime.sendMessage({ type: 'moveSingle', action, mid, cookies });
+      let mResp = null;
+      try {
+        const [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*/favlist*' });
+        if (tab) {
+          const visible = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_VISIBLE' });
+          const idx = visible.items.findIndex((it) => it.title === entry.title);
+          if (idx >= 0) {
+            mResp = await chrome.tabs.sendMessage(tab.id, {
+              type: 'FAV_MOVE_ONE', index: idx, targetFolder: action.toFolderTitle,
+            });
+            if (mResp.ok) logLine(`✓ [页面] ${entry.title} → ${action.toFolderTitle}`, 'log-ok');
+            else logLine(`[页面] UI 移动失败（${mResp.error}），改用接口…`, 'log-info');
+          } else {
+            logLine(`[页面] 当前页未找到该条目（可能已翻页），改用接口…`, 'log-info');
+          }
+        }
+      } catch { /* content script 不在：直接走接口 */ }
+      if (!mResp?.ok) {
+        mResp = await chrome.runtime.sendMessage({ type: 'moveSingle', action, mid, cookies });
+      }
       if (!mResp.ok) {
         logLine(`✗ [${i + 1}/${entries.length}] ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
         results.push({ entry: pick(entry), toFolderTitle: action.toFolderTitle, confidence: v.confidence, reason: v.reason, ok: false, error: mResp.error });
