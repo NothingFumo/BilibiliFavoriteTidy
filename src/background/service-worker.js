@@ -2,7 +2,10 @@
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
 import { loadConfig } from '../shared/config.js';
-import { initRun, classifyChunk, decideTarget, ensureFolder, moveOne } from './organizer.js';
+import { initRun, classifyChunk, ensureFolder, moveOne } from './organizer.js';
+import { getBilibiliCookies } from './bilibili-cookies.js';
+import { getMyMid } from './bilibili-user.js';
+import { listOwnFolders } from './bilibili-favorites.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   loadConfig().catch(() => {});
@@ -29,11 +32,8 @@ const handlers = {
   },
   // One short call per message; the panel sequences them entry-by-entry.
   listFolders: async () => {
-    const { getBilibiliCookies } = await import('./bilibili-cookies.js');
-    const { getMyMid } = await import('./bilibili-user.js');
-    const { listOwnFolders } = await import('./bilibili-favorites.js');
     const cookies = await getBilibiliCookies();
-    if (!cookies.sessdata) return { ok: false, error: '未检测到 SESSDATA' };
+    if (!cookies.sessdata) return { ok: false, error: '未检测到 SESSDATA，请先登录 bilibili.com' };
     const mid = await getMyMid(cookies);
     return { ok: true, cookies, mid, folders: await listOwnFolders(cookies, mid) };
   },
