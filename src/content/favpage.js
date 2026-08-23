@@ -25,41 +25,41 @@
     }
     return null;
   }
-
   function getItemCards() {
-    const root = document.querySelector('.fav-list-main');
-    if (!root) return [];
-    return [...root.querySelectorAll('.items .small-item, .items .fav-content-item')].filter(Boolean);
+    // Real DOM (2025-08): .fav-list-main > .items > .items__item > .bili-video-card
+    return [...document.querySelectorAll('.fav-list-main .items__item')].filter(Boolean);
   }
 
   function cardTitle(card) {
-    return card.querySelector('.title')?.textContent?.trim()
-        ?? card.querySelector('a[title]')?.getAttribute('title')
+    return card.querySelector('.bili-video-card__title')?.getAttribute('title')
+        ?? card.querySelector('.bili-video-card__title')?.textContent?.trim()
         ?? '';
   }
 
-  // ── pagination ──
-  function pagerButtons() {
-    return [...document.querySelectorAll('.be-pager li, .pagination li, [class*="pager"] li')];
+  function cardDropdown(card) {
+    // "..." trigger rendered inside the title element
+    return card.querySelector('.bili-card-dropdown');
+  }
+  // ── pagination (real DOM: .vui_pagenation) ──
+  function pageButtons() {
+    return [...document.querySelectorAll('.vui_pagenation button')];
   }
 
-  function currentPageLi() {
-    return pagerButtons().find((li) => li.classList.contains('be-pager__item--active')
-      || li.classList.contains('active') || li.getAttribute('aria-current') === 'true');
+  function activePageBtn() {
+    return document.querySelector('.vui_pagenation .vui_button--active');
   }
 
   function nextButton() {
-    return pagerButtons().find((li) => (li.textContent.trim() === '下一页' || li.querySelector('.icon-next'))
-      && !li.classList.contains('disabled') && !li.classList.contains('be-pager__item--disabled'));
+    return pageButtons().find((b) => b.textContent.trim() === '下一页' && !b.disabled);
   }
 
   async function gotoNextPage() {
     const next = nextButton();
     if (!next) return false;
+    const before = activePageBtn()?.textContent;
     next.click();
-    // wait until active page number changes or list re-renders
-    const before = currentPageLi()?.textContent;
-    await waitFor(() => currentPageLi()?.textContent !== before, 6000);
+    await waitFor(() => activePageBtn()?.textContent !== before, 8000);
+    await waitFor(() => getItemCards().length > 0, 8000);
     await sleep(500); // let items render
     return true;
   }
@@ -75,39 +75,46 @@
       if (!(await gotoNextPage())) break;
     }
     // back to first page for subsequent moves
-    const first = pagerButtons().find((li) => li.textContent.trim() === '1');
-    first?.click();
-    await sleep(600);
+    const first = pageButtons().find((b) => b.textContent.trim() === '1' && !b.disabled);
+    if (first) {
+      const before = activePageBtn()?.textContent;
+      first.click();
+      await waitFor(() => activePageBtn()?.textContent !== before, 6000);
+      await sleep(500);
+    }
     return all;
   }
 
-  // ── single move via UI ──
+  // ── single move via UI (real DOM: .bili-card-dropdown trigger) ──
   async function uiMoveCard(card, targetFolder) {
-    card.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-    await sleep(200);
-    const moreBtn = card.querySelector('.be-dropdown-item .icon-more, .more-btn, [class*="more"]') ?? card;
-    moreBtn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    await sleep(150);
-
-    const trigger = card.querySelector('.be-dropdown-item, .dropdown-trigger, .more') ?? moreBtn;
+    // 1. click the "..." dropdown in the card title
+    const trigger = cardDropdown(card);
+    if (!trigger) throw new Error('卡片上未找到「⋯」按钮');
+    trigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
     trigger.click();
+
+    // 2. wait for dropdown menu with 移动到
     const menu = await waitFor(() =>
-      [...document.querySelectorAll('.be-dropdown-menu, .bili-dropdown, .van-popover')]
-        .find((m) => m.offsetParent !== null), 4000);
+      [...document.querySelectorAll('.bili-card-dropdown .dropdown-list, .bili-dropdown, [class*="dropdown"]')]
+        .filter((m) => m.offsetParent !== null)
+        .find((m) => /移动到|移动至/.test(m.textContent)), 4000);
     if (!menu) throw new Error('未弹出操作菜单');
 
-    const moveItem = [...menu.querySelectorAll('li, .be-dropdown-item__item, [role="option"]')]
-      .find((li) => /移动到|移动至/.test(li.textContent));
+    const moveItem = [...menu.querySelectorAll('li, [role="option"], div')]
+      .find((li) => /^移动到|移动至/.test(li.textContent.trim()));
     if (!moveItem) throw new Error('菜单中无「移动到」选项');
     moveItem.click();
 
+    // 3. folder picker dialog appears — pick by folder name
     const dialog = await waitFor(() =>
-      [...document.querySelectorAll('.bili-dialog, .van-dialog, [class*="move-fav"], .dialog-2QicE')]
-        .find((d) => d.offsetParent !== null), 5000);
+      [...document.querySelectorAll('.bili-dialog, .van-dialog, [class*="dialog"], [class*="modal"]')]
+        .filter((d) => d.offsetParent !== null)
+        .find((d) => /收藏夹|选择/.test(d.textContent)), 5000);
     if (!dialog) throw new Error('未出现选择收藏夹对话框');
     await sleep(300);
 
-    const option = [...dialog.querySelectorAll('li, .fav-select-item, [class*="item"]')]
+    const option = [...dialog.querySelectorAll('li, p, div')]
+      .filter((el) => el.children.length === 0 || el.querySelector('img'))
       .find((el) => el.textContent.trim().includes(targetFolder));
     if (!option) {
       dialog.querySelector('.close, [class*="close"]')?.click();

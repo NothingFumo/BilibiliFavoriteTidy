@@ -111,18 +111,46 @@ function clearLog() {
   box.textContent = '';
 }
 
+// 定位收藏页标签页；content script 未注入（旧标签页/插件重载后）时补注入。
+async function findFavlistTab() {
+  let [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*/favlist*' });
+  if (!tab) [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*' });
+  if (!tab) return { error: '未找到收藏夹页面：请先打开 space.bilibili.com 的 favlist 页面' };
+
+  // probe: content script alive?
+  try {
+    const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
+    if (pong?.ok) return { tab };
+  } catch { /* not injected — fall through to inject */ }
+
+  // inject then re-probe
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content/favpage.js'] });
+  } catch (err) {
+    return { error: `无法向收藏页注入脚本：${err.message}` };
+  }
+  try {
+    const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
+    if (pong?.ok) return { tab };
+  } catch (err) {
+    return { error: `注入后仍无法通信：${err.message}。请刷新收藏页后重试` };
+  }
+  return { error: '收藏页通信异常' };
+}
+
 $('scan').addEventListener('click', async () => {
   const ids = selectedIds();
   if (!ids.length) return;
   if (!state.session) { setStatus('登录态丢失，请点「刷新」'); return; }
 
   // ── 阶段0：定位收藏页标签页（页面自动化必需）──
-  const [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*/favlist*' });
-  if (!tab) {
-    setStatus('未找到收藏夹页面：请先打开 space.bilibili.com 的 favlist 页面再整理');
-    logLine('✗ 需要打开收藏夹页面才能进行页面自动化操作', 'log-fail');
+  const found = await findFavlistTab();
+  if (found.error || !found.tab) {
+    setStatus(found.error ?? '未找到收藏夹页面');
+    logLine(`✗ ${found.error ?? '未找到收藏夹页面'}`, 'log-fail');
     return;
   }
+  const tab = found.tab;
 
   setBusy(true);
   clearLog();
