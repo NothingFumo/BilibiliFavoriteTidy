@@ -246,9 +246,15 @@ $('scan').addEventListener('click', async () => {
                 await sleep(1200);
               }
               // 刷新夹映射（UI 建夹拿不到 mlid）
-              const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true });
-              if (ref.ok) Object.assign(folderByTitle, ref.folderByTitle);
-              created[v.category] = folderByTitle[v.category] ?? 'ui';
+              const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+              if (ref?.ok && ref.folderByTitle[v.category]) {
+                Object.assign(folderByTitle, ref.folderByTitle);
+                created[v.category] = folderByTitle[v.category];
+                logLine(`[页面] 源夹已恢复`, 'log-info');
+              } else {
+                // 页面没恢复成功：视为 UI 路线失败，让接口路线接管
+                cr = { ok: false, error: '建夹后页面未能恢复到源夹' };
+              }
             } else {
               logLine(`[建夹·UI] 失败：${cr.error}，改用接口…`, 'log-info');
             }

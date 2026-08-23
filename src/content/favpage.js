@@ -92,16 +92,18 @@
   // 因此进入前记住当前 URL，建完强制导航回来并等列表渲染。
   let sourceUrl = null; // 由 FAV_LIST_CURRENT 首次调用时记录
 
+  let needRestore = false; // 建夹后需要跳回源夹页
+
   async function restoreSourcePage() {
-    if (sourceUrl && location.href !== sourceUrl) {
-      location.assign(sourceUrl);
-      return true; // 页面将重载，调用方需等待重新注入
+    if (needRestore && sourceUrl && location.href !== sourceUrl) {
+      // 延迟跳转：先让 sendResponse 把 ok 送回面板，再整页导航
+      setTimeout(() => location.assign(sourceUrl), 50);
+      return;
     }
     if (getItemCards().length === 0) {
       await sleep(1000);
       if (getItemCards().length === 0) throw new Error('建夹后源夹列表未恢复');
     }
-    return false;
   }
 
   async function uiCreateFolder(title) {
@@ -126,11 +128,9 @@
 
     const confirmBtn = [...dialog.querySelectorAll('button')]
       .find((b) => /确定|创建/.test(b.textContent) && !b.disabled);
-    if (!confirmBtn) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('未找到确定按钮'); }
     confirmBtn.click();
     await sleep(800);
-
-    // 关键：跳回源夹页面。页面会整页重载，content script 重新注入。
+    needRestore = true; // 面板收到 ok 后会等我们跳回源夹并重新注入
     await restoreSourcePage();
   }
 
