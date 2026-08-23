@@ -62,46 +62,6 @@ function refreshButtons() {
   $('scan').disabled = !selectedIds().length;
 }
 
-function renderPlan(plan) {
-  const view = $('view-plan');
-  view.textContent = '';
-
-  for (const a of plan.actions) {
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    const titleRow = document.createElement('div');
-    titleRow.className = 'title-row';
-    const link = document.createElement('a');
-    link.href = `https://www.bilibili.com/video/${a.entry.bvid}`;
-    link.target = '_blank';
-    link.textContent = a.entry.title;
-    const conf = document.createElement('span');
-    conf.className = 'conf';
-    conf.textContent = `${Math.round(a.confidence * 100)}%`;
-    titleRow.append(link, conf);
-
-    const target = document.createElement('div');
-    target.className = 'target';
-    if (!a.toFolderTitle) {
-      target.textContent = '→ 留在原处';
-    } else if (plan.toCreate.includes(a.toFolderTitle)) {
-      const b = document.createElement('span');
-      b.className = 'badge';
-      b.textContent = '新建';
-      target.append(b, `→ ${a.toFolderTitle}`);
-    } else {
-      target.textContent = `→ ${a.toFolderTitle}`;
-    }
-
-    const reason = document.createElement('div');
-    reason.className = 'reason';
-    reason.textContent = a.reason ?? '';
-
-    card.append(titleRow, target, reason);
-    view.append(card);
-  }
-}
 
 // 暂停/继续：面板侧闸门，不中断流水线状态
 $('pause').addEventListener('click', () => {
