@@ -88,17 +88,15 @@ function clearLog() {
 $('log-clear').addEventListener('click', clearLog);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function showView(name) {
+  // 'select' = 源夹选择；'report' = 结果卡片。无返回按钮：一轮结束即停在报告页。
+  const planLike = name === 'plan' || name === 'report';
+  $('view-select').hidden = name !== 'select';
+  $('view-plan').hidden = !planLike;
+  $('scan').hidden = name !== 'select';
+  if (name === 'select') refreshButtons();
+}
 
-// 返回 = 真正中止本轮整理（设置 stop 标志，循环在下一条前退出）
-$('back').addEventListener('click', () => {
-  if (state.running) {
-    state.stop = true;
-    state.paused = false; // 若处于暂停中直接放行退出
-    logLine('⏹ 用户中止，正在停止…', 'log-info');
-  }
-  showView('select');
-  refreshButtons();
-});
 
 // 详细日志：逐条追加，自动滚底。
 function logLine(text, cls = 'log-info') {
