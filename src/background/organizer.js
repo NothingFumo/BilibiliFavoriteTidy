@@ -91,26 +91,6 @@ export async function classifyChunk(entries, existingFolders, cfgOverride) {
   return verdicts;
 }
 
-// Decide target for one entry from its verdict (assemblePlan logic, single item).
-export function decideTarget(entry, verdict, ctx, threshold) {
-  const v = verdict;
-  let targetTitle = null;
-  if (v.category && v.confidence >= threshold) targetTitle = v.category;
-
-  return {
-    entry: {
-      id: entry.id,
-      bvid: entry.bvid ?? String(entry.id),
-      title: entry.title,
-      upper: entry.upper?.name ?? '',
-      fromFolderId: entry.folderId,
-    },
-    toFolderTitle: targetTitle,
-    toFolderId: targetTitle ? (ctx.folderByTitle[targetTitle] ?? null) : null,
-    confidence: v.confidence,
-    reason: v.reason ?? '',
-  };
-}
 
 // Create one missing folder; returns its mlid.
 export async function ensureFolder(title, cookies) {
