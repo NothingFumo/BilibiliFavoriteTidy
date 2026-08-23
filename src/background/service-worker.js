@@ -37,7 +37,7 @@ const handlers = {
     const mid = await getMyMid(cookies);
     return { ok: true, cookies, mid, folders: await listOwnFolders(cookies, mid) };
   },
-  fetchEntries: (msg) => initRun(msg.sourceFolderIds),
+  fetchEntries: (msg) => initRun(msg.sourceFolderIds).then((ctx) => ({ ok: true, ...ctx })),
   classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders).then((verdicts) => ({ ok: true, verdicts })),
   createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
   moveSingle: (msg) => moveOne(msg.action, msg.mid, msg.cookies).then(() => ({ ok: true })),
