@@ -3,14 +3,29 @@ import { loadConfig, saveConfig } from '../shared/config.js';
 const $ = (id) => document.getElementById(id);
 
 async function init() {
-  const cfg = await loadConfig();
-  // 回显当前配置，含脱敏 Key（只显示尾 4 位）
-  $('llmBaseUrl').value = cfg.llmBaseUrl;
-  $('llmApiKey').value = cfg.llmApiKey;
-  $('llmModel').value = cfg.llmModel;
-  const masked = cfg.llmApiKey ? `（已配置：...${cfg.llmApiKey.slice(-4)}）` : '（未配置）';
-  $('configEcho').textContent = `Base URL：${cfg.llmBaseUrl || '—'}　模型：${cfg.llmModel || '—'}　Key ${masked}`;
+  try {
+    const cfg = await loadConfig();
+    $('llmBaseUrl').value = cfg.llmBaseUrl;
+    $('llmApiKey').value = cfg.llmApiKey;
+    $('llmModel').value = cfg.llmModel;
+    renderEcho(cfg);
+    if (!cfg.llmBaseUrl && !cfg.llmApiKey) {
+      $('configEcho').textContent = '尚未配置，请填写以下三项并保存';
+      $('configEcho').style.color = '#d97706';
+    }
+  } catch (err) {
+    $('configEcho').textContent = `配置读取失败：${err.message}`;
+    $('configEcho').style.color = '#e05252';
+  }
 }
+
+function renderEcho(cfg) {
+  const masked = cfg.llmApiKey ? `已配置（...${cfg.llmApiKey.slice(-4)}）` : '未配置';
+  $('status').textContent = '已保存';
+  $('status').style.color = '#16a34a';
+  renderEcho(await loadConfig());
+  setTimeout(() => { $('status').textContent = ''; }, 2000);
+});
 
 $('save').addEventListener('click', async () => {
   const llmBaseUrl = $('llmBaseUrl').value.trim().replace(/\/+$/, '');
