@@ -48,6 +48,12 @@
     const duration = stats[2] ?? ''; // 如 "24:37"
     return { up, favAt, bvid, play, danmaku, duration };
   }
+
+  // "..." 触发按钮：渲染在标题元素内
+  function cardDropdown(card) {
+    return card.querySelector('.bili-card-dropdown');
+  }
+
   // ── pagination (real DOM: .vui_pagenation) ──
   function pageButtons() {
     return [...document.querySelectorAll('.vui_pagenation button')];
