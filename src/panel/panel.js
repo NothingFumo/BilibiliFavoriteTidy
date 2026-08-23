@@ -1,26 +1,18 @@
-import { getBilibiliCookies, isLoggedIn } from '../background/bilibili-cookies.js';
-import { listOwnFolders } from '../background/bilibili-favorites.js';
-import { getMyMid } from '../background/bilibili-user.js';
 import { loadConfig } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { plan: null, threshold: 0.6 };
+const state = { plan: null, threshold: 0.6, session: null, lastResult: null };
 
 function setStatus(text) { $('status').textContent = text ?? ''; } // textContent: API 错误文本不可信
 
 async function loadFolders() {
   try {
-    const cookies = await getBilibiliCookies();
-    if (!isLoggedIn(cookies)) {
-      $('folders').textContent =
-        '未检测到 B 站登录态（SESSDATA/bili_jct 缺失）。请打开 bilibili.com 登录后重开侧边栏。';
-      return;
-    }
-    const mid = await getMyMid(cookies);
-    const folders = await listOwnFolders(cookies, mid);
+    const resp = await chrome.runtime.sendMessage({ type: 'listFolders' });
+    if (!resp.ok) throw new Error(resp.error);
+    state.session = { cookies: resp.cookies, mid: resp.mid };
     const box = $('folders');
     box.textContent = '';
-    for (const f of folders) {
+    for (const f of resp.folders) {
       const row = document.createElement('label');
       row.className = 'folder';
       const cb = document.createElement('input');
@@ -123,95 +115,145 @@ function clearLog() {
   box.textContent = '';
 }
 
-// 一键整理：分批分类 + 直接执行移动，无需逐条确认。
 $('scan').addEventListener('click', async () => {
   const ids = selectedIds();
   if (!ids.length) return;
+  if (!state.session) { setStatus('登录态丢失，请点「刷新」'); return; }
   setBusy(true);
   clearLog();
-  logLine(`[开始] 整理 ${ids.length} 个源夹`, 'log-info');
-  const prog = (msg) => {
-    if (msg?.type === 'fetchProgress') {
-      logLine(`[拉取] ${msg.folder}：共 ${msg.total} 条，失效 ${msg.dead}、重复 ${msg.dup}，保留 ${msg.kept}`, 'log-info');
-    }
-    if (msg?.type === 'fetchDone') logLine(`[拉取] 完成，待分类 ${msg.entries} 条`, 'log-info');
-    if (msg?.type === 'cacheStats') {
-      logLine(`[缓存] 命中 ${msg.hits} 条（零 token），新分类 ${msg.fresh} 条`, 'log-info');
-    }
-    if (msg?.type === 'classifyProgress') {
-      setStatus(`分批分类中 ${msg.done}/${msg.total} 批…`);
-      logLine(`[分类] 批次 ${msg.done}/${msg.total} 完成`, 'log-info');
-    }
-    if (msg?.type === 'execPhase') logLine('[移动] 开始逐条移动', 'log-info');
-    if (msg?.type === 'execProgress') {
-      const t = msg.current ?? {};
-      setStatus(`逐条移动 ${msg.done}/${msg.total}`);
-      logLine(`[${msg.done}/${msg.total}] ${t.title} → ${t.to}`, 'log-ok');
-    }
-    if (msg?.type === 'execItemResult') {
-      logLine(`✗ ${msg.title} 失败：${msg.error}`, 'log-fail');
-    }
-  };
-  chrome.runtime.onMessage.addListener(prog);
+
+  const cfg = await loadConfig();
+  const threshold = cfg.confidenceThreshold;
+  const results = [];
+
   try {
-    const resp = await chrome.runtime.sendMessage({ type: 'buildPlan', sourceFolderIds: ids });
-    if (!resp.ok) throw new Error(resp.error);
-    const plan = resp.plan;
-    state.plan = plan;
+    // ── 阶段1：拉取全部条目 ──
+    logLine('[阶段] 拉取源夹条目…', 'log-info');
+    const init = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids });
+    if (!init.ok) throw new Error(init.error);
+    const { entries, existing, folderByTitle, cookies, mid } = init;
+    logLine(`[拉取] 共 ${entries.length} 条有效条目`, 'log-info');
 
-    const movable = plan.actions.filter((a) => a.toFolderTitle).length;
-    if (!movable && !plan.toCreate.length) {
-      setStatus('没有可移动的条目（全部低置信或已在目标位置）');
-      showView('plan');
-      return;
+    // ── 阶段2：逐条处理（分类 → 建夹 → 移动）──
+    let created = {}; // title -> id
+    let okCount = 0, skipCount = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const label = `[${i + 1}/${entries.length}]`;
+
+      // 2a. 分类：单条一请求，缓存命中则 SW 内零 LLM 消耗
+      setStatus(`${label} 分类中：${entry.title}`);
+      logLine(`${label} 分类 ${entry.title}`, 'log-info');
+      const cResp = await chrome.runtime.sendMessage({
+        type: 'classifyOneBatch',
+        entries: [entry],
+        existingFolders: existing,
+      });
+      if (!cResp.ok) { logLine(`✗ ${label} 分类失败：${cResp.error}（跳过）`, 'log-fail'); results.push({ entry: pick(entry), ok: false, error: cResp.error }); continue; }
+      const v = cResp.verdicts[0];
+      logLine(`${label} 判定：${v.category ?? '留在原处'}（置信度 ${Math.round(v.confidence * 100)}%）${v.reason ? ' — ' + v.reason : ''}`, 'log-info');
+
+      const action = decide(entry, v, folderByTitle, threshold);
+      if (!action.toFolderTitle) { skipCount++; continue; } // 低置信留原地
+
+      // 2b. 目标夹不存在则先建
+      let dstId = action.toFolderId;
+      if (!dstId) {
+        if (created[action.toFolderTitle]) dstId = created[action.toFolderTitle];
+        else {
+          setStatus(`${label} 新建收藏夹「${action.toFolderTitle}」`);
+          const cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: action.toFolderTitle, cookies });
+          if (!cr.ok) { logLine(`✗ 建夹失败「${action.toFolderTitle}」：${cr.error}`, 'log-fail'); results.push({ entry: pick(entry), toFolderTitle: action.toFolderTitle, ok: false, error: cr.error }); continue; }
+          created[action.toFolderTitle] = cr.id; dstId = cr.id;
+          logLine(`[建夹] 「${action.toFolderTitle}」创建成功`, 'log-ok');
+        }
+      }
+      action.toFolderId = dstId;
+      if (dstId === entry.folderId) { skipCount++; continue; } // 已在目标位置
+
+      // 2c. 移动这一条
+      setStatus(`${label} 移动：${entry.title} → ${action.toFolderTitle}`);
+      const mResp = await chrome.runtime.sendMessage({ type: 'moveSingle', action, mid, cookies });
+      if (!mResp.ok) {
+        logLine(`✗ [${i + 1}/${entries.length}] ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
+        results.push({ entry: pick(entry), toFolderTitle: action.toFolderTitle, confidence: v.confidence, reason: v.reason, ok: false, error: mResp.error });
+      } else {
+        logLine(`✓ [${i + 1}/${entries.length}] ${entry.title} → ${action.toFolderTitle}`, 'log-ok');
+        results.push({ entry: pick(entry), toFolderTitle: action.toFolderTitle, confidence: v.confidence, reason: v.reason, ok: true });
+        okCount++;
+      }
+      $('progress').textContent = `${okCount}/${entries.length}`;
     }
 
-    // 直接操作：跳过预览确认，立即执行。
-    const ok = await runPlan(plan);
-    if (ok) {
-      renderPlan(plan); // cards now serve as the execution report
-      showView('report');
-    }
+    // ── 阶段3：汇总 ──
+    state.lastResult = { results, createdFolderIds: created };
+    state.created = created;
+    renderResults(results, entries.length, skipCount);
+    showView('report');
+    $('retry').hidden = !results.some((r) => !r.ok);
+    setStatus(`完成：成功 ${okCount} / 失败 ${results.length - okCount} / 留原地或跳过 ${entries.length - results.length}`);
   } catch (err) {
     setStatus(`失败: ${err.message}`);
   } finally {
-    chrome.runtime.onMessage.removeListener(prog);
     setBusy(false);
+    $('progress').textContent = '';
   }
 });
 
-async function runPlan(plan) {
-  const done = (ok, total) => { $('progress').textContent = total ? `${ok}/${total}` : ''; };
-  try {
-    // Chunked progress: executor reports via runtime messages.
-    const onMsg = (msg) => { if (msg?.type === 'execProgress') done(msg.done, msg.total); };
-    chrome.runtime.onMessage.addListener(onMsg);
-    const resp = await chrome.runtime.sendMessage({ type: 'executePlan', plan });
-    chrome.runtime.onMessage.removeListener(onMsg);
-    if (!resp.ok) throw new Error(resp.error);
-    const failed = resp.result.results.filter((r) => !r.ok);
-    setStatus(failed.length
-      ? `完成：${resp.result.results.length - failed.length} 成功 / ${failed.length} 失败`
-      : `全部完成，共处理 ${resp.result.results.length} 条`);
-    state.lastResult = resp.result;
-    $('retry').hidden = !failed.length;
-    return true;
-  } catch (err) {
-    setStatus(`执行失败: ${err.message}`);
-    return false;
-  } finally {
-    setBusy(false);
-    done(0, 0);
+function pick(e) {
+  return { id: e.id, bvid: e.bvid ?? String(e.id), title: e.title, upper: e.upper?.name ?? '', fromFolderId: e.folderId };
+}
+
+function decide(entry, v, folderByTitle, threshold) {
+  let targetTitle = null;
+  if (v.category && v.confidence >= threshold) targetTitle = v.category;
+  return {
+    entry: pick(entry),
+    toFolderTitle: targetTitle,
+    toFolderId: targetTitle ? (folderByTitle[targetTitle] ?? null) : null,
+    confidence: v.confidence,
+    reason: v.reason ?? '',
+  };
+}
+
+function renderResults(results, total, skipped) {
+  const view = $('view-plan');
+  view.textContent = '';
+  for (const r of results) {
+    const card = document.createElement('div');
+    card.className = 'card' + ((r.confidence ?? 1) < state.threshold || !r.ok ? ' low' : '');
+    const row = document.createElement('div');
+    row.className = 'title-row';
+    const link = document.createElement('a');
+    link.href = `https://www.bilibili.com/video/${r.entry.bvid}`;
+    link.target = '_blank';
+    link.textContent = r.entry.title;
+    const st = document.createElement('span');
+    st.className = 'conf';
+    st.textContent = r.ok ? `→ ${r.toFolderTitle}` : `✗ ${r.error?.slice(0, 40)}`;
+    row.append(link, st);
+    card.append(row);
+    view.append(card);
   }
 }
 
-// O3: rerun only the failed actions of the last execution.
+// 重试：仅重跑上一轮失败的条目（逐条流水线复用）。
 $('retry').addEventListener('click', async () => {
   const last = state.lastResult;
   if (!last) return;
-  const failedActions = last.results.filter((r) => !r.ok).map((r) => r.action ?? r);
-  const ok = await runPlan({ toCreate: [], actions: failedActions });
-  if (ok && !state.lastResult.results.some((r) => !r.ok)) $('retry').hidden = true;
+  const failed = last.results.filter((r) => !r.ok);
+  if (!failed.length) { $('retry').hidden = true; return; }
+  setBusy(true);
+  let fixed = 0;
+  for (const r of failed) {
+    setStatus(`重试：${r.entry.title}`);
+    const mResp = await chrome.runtime.sendMessage({ type: 'moveSingle', action: { ...r, toFolderId: state.created?.[r.toFolderTitle] ?? null }, mid: state.session.mid, cookies: state.session.cookies });
+    if (mResp.ok) { fixed++; r.ok = true; logLine(`✓ 重试成功 ${r.entry.title} → ${r.toFolderTitle}`, 'log-ok'); }
+    else logLine(`✗ 重试仍失败 ${r.entry.title}：${mResp.error}`, 'log-fail');
+  }
+  setBusy(false);
+  if (!state.lastResult.results.some((x) => !x.ok)) $('retry').hidden = true;
+  setStatus(`重试完成：${fixed}/${failed.length} 成功`);
 });
 
 $('back').addEventListener('click', () => { showView('select'); refreshButtons(); });

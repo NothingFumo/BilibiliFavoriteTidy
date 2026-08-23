@@ -1,12 +1,10 @@
-// Service worker: message router for the side panel page.
-// Heavy work (fetch/classify/execute) lives in dedicated modules.
+// Service worker: stateless message router. Every handler completes quickly;
+// long-running loops live in the side panel so MV3 never kills us mid-work.
 
 import { loadConfig } from '../shared/config.js';
-import { buildPlan } from './organizer.js';
-import { executePlan } from './executor.js';
+import { initRun, classifyChunk, decideTarget, ensureFolder, moveOne } from './organizer.js';
 
 chrome.runtime.onInstalled.addListener(() => {
-  // Warm defaults so options page reads real values on first open.
   loadConfig().catch(() => {});
 });
 
@@ -14,9 +12,9 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
   .catch((err) => console.error('setPanelBehavior failed:', err));
+
 const handlers = {
   ping: () => ({ ok: true }),
-  buildPlan: (msg) => buildPlan(msg.sourceFolderIds).then((plan) => ({ ok: true, plan })),
   testLlm: async () => {
     const cfg = await loadConfig();
     if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };
@@ -25,21 +23,31 @@ const handlers = {
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.llmApiKey}` },
       body: JSON.stringify({ model: cfg.llmModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
     });
-    if (!resp.ok) {
-      const body = await resp.text();
-      return { ok: false, error: `HTTP ${resp.status}: ${body.slice(0, 200)}` };
-    }
+    if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}: ${(await resp.text()).slice(0, 160)}` };
     const json = await resp.json();
     return { ok: true, model: json.model ?? cfg.llmModel };
   },
-  executePlan: (msg) => executePlan(msg.plan).then((result) => ({ ok: true, result })),
+  // One short call per message; the panel sequences them entry-by-entry.
+  listFolders: async () => {
+    const { getBilibiliCookies } = await import('./bilibili-cookies.js');
+    const { getMyMid } = await import('./bilibili-user.js');
+    const { listOwnFolders } = await import('./bilibili-favorites.js');
+    const cookies = await getBilibiliCookies();
+    if (!cookies.sessdata) return { ok: false, error: '未检测到 SESSDATA' };
+    const mid = await getMyMid(cookies);
+    return { ok: true, cookies, mid, folders: await listOwnFolders(cookies, mid) };
+  },
+  fetchEntries: (msg) => initRun(msg.sourceFolderIds),
+  classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders).then((verdicts) => ({ ok: true, verdicts })),
+  createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
+  moveSingle: (msg) => moveOne(msg.action, msg.mid, msg.cookies).then(() => ({ ok: true })),
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
-  // Async work: keep the message channel open until sendResponse fires.
-  Promise.resolve(handler(msg)).catch((err) => ({ ok: false, error: String(err.message || err) }))
+  Promise.resolve(handler(msg))
+    .catch((err) => ({ ok: false, error: String(err.message || err) }))
     .then(sendResponse);
   return true;
 });
