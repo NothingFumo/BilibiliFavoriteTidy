@@ -34,12 +34,12 @@
     <legend>LLM 服务</legend>
     <label>服务商
       <select id="provider">
-        <option value="deepseek">DeepSeek（官方，支持扩展直连）</option>
+        <option value="deepseek">DeepSeek</option>
         <option value="siliconflow">SiliconFlow 硅基流动</option>
         <option value="openrouter">OpenRouter</option>
-        <option value="custom">自定义端点（需支持 CORS）</option>
+        <option value="custom">自定义端点</option>
       </select>
-      <div class="hint">预置端点均返回 CORS 头，扩展可直连；「自定义」需端点本身允许跨域。</div>
+      <div class="hint">插件已声明全站访问权限，任意 OpenAI 兼容端点均可直连，无跨域限制。</div>
     </label>
     <label>Base URL<span class="hint" id="baseUrlNote"></span>
       <input type="url" id="llmBaseUrl" required />

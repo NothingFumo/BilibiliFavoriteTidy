@@ -62,30 +62,46 @@ $('test').addEventListener('click', async () => {
   const llmApiKey = $('llmApiKey').value.trim();
   const llmModel = $('llmModel').value.trim();
   if (!llmBaseUrl || !llmApiKey || !llmModel) {
-    $('testStatus').textContent = '失败：Base URL / API Key / 模型名 均为必填';
+    setTest('fail', '失败：Base URL / API Key / 模型名 均为必填');
     return;
   }
   await saveConfig({ llmBaseUrl, llmApiKey, llmModel });
-  $('testStatus').textContent = '测试中…';
+  const btn = $('test');
+  btn.disabled = true;
+  setTest('wait', '测试中…');
   const t0 = Date.now();
   try {
-    // 直接在页面上下文请求：结果与 SW 相同，但错误信息不经过消息通道，绝不无声。
     const resp = await fetch(`${llmBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmApiKey}` },
       body: JSON.stringify({ model: llmModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
     });
     const ms = Date.now() - t0;
+    if (resp.status === 401 || resp.status === 403) {
+      setTest('fail', `HTTP ${resp.status}：API Key 无效或无权限，请核对 Key 与模型名`);
+      return;
+    }
+    if (resp.status === 404) {
+      setTest('fail', `HTTP 404：端点路径不存在，确认 Base URL 是否以 /v1 结尾（当前 ${llmBaseUrl}）`);
+      return;
+    }
     if (!resp.ok) {
       const body = (await resp.text()).slice(0, 160);
-      $('testStatus').textContent = `HTTP ${resp.status}（${ms}ms）：${body}`;
+      setTest('fail', `HTTP ${resp.status}（${ms}ms）：${body}`);
       return;
     }
     const json = await resp.json();
-    const got = json.choices?.[0]?.message?.content;
-    $('testStatus').textContent = `连接成功（${ms}ms，模型 ${json.model ?? llmModel}${got != null ? '，返回正常' : ''}）`;
+    setTest('ok', `✓ 连接成功（${ms}ms，模型 ${json.model ?? llmModel}）`);
   } catch (err) {
-    $('testStatus').textContent = `网络失败：${err.message}。多为端点不带 CORS 头（扩展无该域权限时被浏览器拦截），请换支持 CORS 的端点或本地代理。`;
+    setTest('fail', `网络失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
   }
 });
+
+function setTest(kind, text) {
+  const el = $('testStatus');
+  el.textContent = text;
+  el.style.color = kind === 'ok' ? '#16a34a' : kind === 'fail' ? '#e05252' : 'inherit';
+}
 
