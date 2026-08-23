@@ -74,26 +74,32 @@ function renderPlan(plan) {
   }
 }
 
-function updateSummary() {
-  const plan = state.plan;
-  if (!plan) return;
-  const active = plan.actions.filter((a) => a.toFolderTitle);
-  const total = plan.actions.length;
-  const willCreate = [...new Set(
-    active.filter((a) => a.toFolderId === null).map((a) => a.toFolderTitle),
-  )];
-  $('summary').textContent =
-    `${active.length}/${total} 条移动` + (willCreate.length ? `，新建 ${willCreate.length} 夹` : '');
-}
+// 暂停/继续：面板侧闸门，不中断流水线状态
+$('pause').addEventListener('click', () => {
+  state.paused = !state.paused;
+  $('pause').textContent = state.paused ? '继续' : '暂停';
+  logLine(state.paused ? '⏸ 已暂停（点「继续」恢复）' : '▶ 继续', 'log-info');
+});
 
-function showView(name) {
-  // 'plan' = result/report view; 'select' = folder picking.
-  const planLike = name === 'plan' || name === 'report';
-  $('view-select').hidden = name !== 'select';
-  $('view-plan').hidden = !planLike;
-  $('back').hidden = name !== 'select';
-  $('scan').hidden = name !== 'select';
+function clearLog() {
+  const box = $('log');
+  box.textContent = '';
 }
+$('log-clear').addEventListener('click', clearLog);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 返回 = 真正中止本轮整理（设置 stop 标志，循环在下一条前退出）
+$('back').addEventListener('click', () => {
+  if (state.running) {
+    state.stop = true;
+    state.paused = false; // 若处于暂停中直接放行退出
+    logLine('⏹ 用户中止，正在停止…', 'log-info');
+  }
+  showView('select');
+  refreshButtons();
+});
+
 // 详细日志：逐条追加，自动滚底。
 function logLine(text, cls = 'log-info') {
   const box = $('log');
@@ -103,14 +109,6 @@ function logLine(text, cls = 'log-info') {
   box.append(line);
   box.scrollTop = box.scrollHeight;
 }
-
-function clearLog() {
-  const box = $('log');
-  box.textContent = '';
-}
-$('log-clear').addEventListener('click', clearLog);
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 定位收藏页标签页；content script 未注入（旧标签页/插件重载后）时补注入。
 async function findFavlistTab() {
@@ -154,17 +152,19 @@ $('scan').addEventListener('click', async () => {
   const tab = found.tab;
 
   state.paused = false;
+  state.stop = false;
+  state.running = true;
   $('pause').hidden = false;
   $('pause').textContent = '暂停';
   setBusy(true);
   clearLog();
   const results = [];
 
-  // 暂停闸门：每条处理前检查，暂停期间挂起
-  async function waitIfPaused() {
+  // 暂停闸门：每条处理前检查，暂停期间挂起；stop 时直接抛出结束
+  async function gate() {
     while (state.paused) await sleep(300);
+    if (state.stop) throw new Error('__STOP__');
   }
-
   try {
     // 收藏夹清单走一次接口（建新夹需要 title->id 映射）
     const init = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
@@ -192,7 +192,7 @@ $('scan').addEventListener('click', async () => {
         if (!cur.ok) throw new Error(cur.error);
         const entry = cur.items.find((it) => !processed.has(it.title));
         if (!entry) break; // 本页全部处理完
-        await waitIfPaused();
+        await gate();
 
         processed.add(entry.title);
         setStatus(`第${pageNo}页 分类：${entry.title}`);
@@ -272,21 +272,18 @@ $('scan').addEventListener('click', async () => {
     $('retry').hidden = !results.some((r) => !r.ok);
     setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount}`);
   } catch (err) {
-    setStatus(`失败: ${err.message}`);
+    if (err.message === '__STOP__') setStatus('已中止');
+    else setStatus(`失败: ${err.message}`);
   } finally {
     setBusy(false);
+    state.running = false;
     state.paused = false;
     $('pause').hidden = true;
     $('progress').textContent = '';
   }
 });
 
-// 暂停/继续：面板侧闸门，不中断流水线状态
-$('pause').addEventListener('click', () => {
-  state.paused = !state.paused;
-  $('pause').textContent = state.paused ? '继续' : '暂停';
-  setStatus(state.paused ? '已暂停' : '');
-});
+
 
 
 
@@ -348,7 +345,6 @@ async function retryMoveByTitle(tabId, title, targetFolder) {
   }
 }
 
-$('back').addEventListener('click', () => { showView('select'); refreshButtons(); });
 
 function setBusy(b) {
   $('scan').disabled = b || !selectedIds().length;

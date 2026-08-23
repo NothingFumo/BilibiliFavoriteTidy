@@ -81,6 +81,35 @@
   }
 
   function hasMorePages() { return Boolean(nextButton()); }
+  // ── UI 建夹：点侧栏「新建收藏夹」→ 填名 → 确定 ──
+  async function uiCreateFolder(title) {
+    const createBtn = [...document.querySelectorAll('.fav-collapse-create, [class*="collapse-create"]')]
+      .find((el) => el.offsetParent !== null && /新建收藏夹/.test(el.textContent));
+    if (!createBtn) throw new Error('未找到「新建收藏夹」入口');
+    createBtn.click();
+
+    // 等创建对话框（含名称输入框）
+    const dialog = await waitFor(() =>
+      [...document.querySelectorAll('[class*="dialog"], [class*="modal"]')]
+        .filter((d) => d.offsetParent !== null)
+        .find((d) => /新建收藏夹|收藏夹/.test(d.textContent) && d.querySelector('input')), 5000);
+    if (!dialog) throw new Error('未弹出新建收藏夹对话框');
+    await sleep(300);
+
+    const input = dialog.querySelector('input[type="text"], input:not([type])');
+    if (!input) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('对话框中无名称输入框'); }
+    // React 受控输入需要走原生 setter 再触发事件
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(input, title);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(200);
+
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find((b) => /确定|创建/.test(b.textContent) && !b.disabled);
+    if (!confirmBtn) { dialog.querySelector('.close, [class*="close"]')?.click(); throw new Error('未找到确定按钮'); }
+    confirmBtn.click();
+    await sleep(600); // 等 SPA 侧栏刷新出新夹
+  }
 
   // ── single move via UI (real DOM: .bili-card-dropdown trigger) ──
   async function uiMoveCard(card, targetFolder) {
