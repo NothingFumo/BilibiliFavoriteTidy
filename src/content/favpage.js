@@ -36,13 +36,17 @@
         ?? '';
   }
 
-  // UP 主名与 BV 号：subtitle 的 span[title] 形如「UP名 · 收藏于08-21」
+  // 完整元数据：标题/BV/UP主/收藏时间/播放量/弹幕数/时长
   function cardMeta(card) {
-    const up = card.querySelector('.bili-video-card__author .bili-video-card__text span[title]')
-      ?.getAttribute('title')?.split('·')[0]?.trim() ?? '';
+    const upRaw = card.querySelector('.bili-video-card__author span[title]')?.getAttribute('title') ?? '';
+    const [up = '', favAt = ''] = upRaw.split('·').map((s) => s.trim());
     const href = card.querySelector('a[href*="/video/BV"]')?.getAttribute('href') ?? '';
     const bvid = href.match(/\/video\/(BV\w+)/)?.[1] ?? '';
-    return { up, bvid };
+    const stats = [...card.querySelectorAll('.bili-cover-card__stat span')].map((s) => s.textContent.trim());
+    const play = stats[0] ?? '';   // 如 "14.6万"
+    const danmaku = stats[1] ?? ''; // 如 "342"
+    const duration = stats[2] ?? ''; // 如 "24:37"
+    return { up, favAt, bvid, play, danmaku, duration };
   }
   // ── pagination (real DOM: .vui_pagenation) ──
   function pageButtons() {
@@ -71,8 +75,8 @@
   // 当前页条目清单（不做翻页——翻页由面板在处理完本页后显式驱动）
   function listCurrentPage() {
     return getItemCards().map((c, i) => {
-      const meta = cardMeta(c);
-      return { index: i, title: cardTitle(c), upper: meta.up, bvid: meta.bvid };
+      const m = cardMeta(c);
+      return { index: i, title: cardTitle(c), ...m };
     });
   }
 

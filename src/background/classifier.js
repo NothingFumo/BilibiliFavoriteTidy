@@ -11,6 +11,10 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
     intro: (e.intro || '').slice(0, 200),
     upper: e.upper?.name ?? '',
     duration_sec: e.duration ?? null,
+    // 页面自动化路线附加信号
+    ...(e.playText ? { plays: e.playText } : {}),
+    ...(e.danmakuText ? { danmaku: e.danmakuText } : {}),
+    ...(e.favAt ? { faved_at: e.favAt } : {}),
   }));
 
   const miscRule = miscEnabled
