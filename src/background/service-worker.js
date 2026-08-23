@@ -5,6 +5,7 @@ import { loadConfig } from '../shared/config.js';
 import { initRun, classifyChunk, ensureFolder, moveOne, enrichOne } from './organizer.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
+import { listOwnFolders } from './bilibili-favorites.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   loadConfig().catch(() => {});
