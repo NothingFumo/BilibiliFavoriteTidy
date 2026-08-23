@@ -218,35 +218,43 @@ $('scan').addEventListener('click', async () => {
         await gate();
 
         processed.add(entry.title);
-        setStatus(`第${pageNo}页 分类：${entry.title}`);
-        // 元数据补全：分区/完整简介/精确时长 + 标签（view+tags 接口）
-        setStatus(`获取详情：${entry.title}`);
-        const en = await chrome.runtime.sendMessage({
-          type: 'enrichEntry',
-          entry: { title: entry.title, bvid: entry.bvid, intro: '', upper: { name: entry.up ?? '' }, duration: null },
-          cookies: init.cookies,
-        });
-        const enriched = en.ok ? en.entry : null;
 
-        const cResp = await chrome.runtime.sendMessage({
-          type: 'classifyOneBatch',
-          entries: [enriched ?? {
-            title: entry.title,
-            intro: '',
-            upper: { name: entry.up ?? '' },
-            duration: null,
-            bvid: entry.bvid,
-            id: -1,
-            folderId: -1,
-          }],
-          existingFolders: existing,
-        });
-        if (!cResp.ok) {
-          logLine(`✗ 分类失败：${cResp.error}（跳过）`, 'log-fail');
-          skipCount++;
-          continue;
+        // 快路径：缓存命中直接出判定（省 enrich + LLM 共约 3.5s）
+        const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: entry.bvid });
+        let v;
+        if (cv.ok && cv.hit) {
+          v = { category: cv.hit.category, confidence: cv.hit.confidence, reason: `${cv.hit.reason}（缓存）` };
+          logLine(`${label} 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
+        } else {
+          setStatus(`第${pageNo}页 获取详情：${entry.title}`);
+          const en = await chrome.runtime.sendMessage({
+            type: 'enrichEntry',
+            entry: { title: entry.title, bvid: entry.bvid, intro: '', upper: { name: entry.up ?? '' }, duration: null },
+            cookies: init.cookies,
+          });
+          const enriched = en.ok ? en.entry : null;
+
+          setStatus(`第${pageNo}页 分类：${entry.title}`);
+          const cResp = await chrome.runtime.sendMessage({
+            type: 'classifyOneBatch',
+            entries: [enriched ?? {
+              title: entry.title,
+              intro: '',
+              upper: { name: entry.up ?? '' },
+              duration: null,
+              bvid: entry.bvid,
+              id: -1,
+              folderId: -1,
+            }],
+            existingFolders: existing,
+          });
+          if (!cResp.ok) {
+            logLine(`✗ 分类失败：${cResp.error}（跳过）`, 'log-fail');
+            skipCount++;
+            continue;
+          }
+          v = cResp.verdicts[0];
         }
-        const v = cResp.verdicts[0];
         logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
         if (!v.category) { skipCount++; continue; } // 无类别留原地
 

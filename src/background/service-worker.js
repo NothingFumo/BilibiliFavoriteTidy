@@ -2,6 +2,7 @@
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
 import { loadConfig } from '../shared/config.js';
+import { loadVerdictCache } from '../shared/verdict-cache.js';
 import { initRun, classifyChunk, ensureFolder, moveOne, enrichOne } from './organizer.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
@@ -42,6 +43,11 @@ const handlers = {
   createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
   moveSingle: (msg) => moveOne(msg.action, msg.mid, msg.cookies).then(() => ({ ok: true })),
   enrichEntry: (msg) => enrichOne(msg).then((entry) => ({ ok: true, entry })),
+  cachedVerdict: async (msg) => {
+    const cache = await loadVerdictCache();
+    const hit = msg.bvid ? cache[msg.bvid] : undefined;
+    return hit ? { ok: true, hit } : { ok: true, hit: null };
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

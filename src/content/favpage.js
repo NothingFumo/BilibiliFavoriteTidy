@@ -124,7 +124,7 @@
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     setter.call(input, title);
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(200);
+    await sleep(120);
 
     const confirmBtn = [...dialog.querySelectorAll('button')]
       .find((b) => /确定|创建/.test(b.textContent) && !b.disabled);
@@ -162,7 +162,7 @@
         .filter((d) => d.offsetParent !== null)
         .find((d) => /收藏夹|选择/.test(d.textContent)), 5000);
     if (!dialog) throw new Error('未出现选择收藏夹对话框');
-    await sleep(300);
+    await sleep(180);
 
     const option = [...dialog.querySelectorAll('li, p, div')]
       .filter((el) => el.children.length === 0 || el.querySelector('img'))
@@ -172,11 +172,11 @@
       throw new Error(`对话框中无「${targetFolder}」`);
     }
     option.click();
-    await sleep(250);
+    await sleep(150);
 
     const confirmBtn = [...dialog.querySelectorAll('button')]
       .find((b) => /确定/.test(b.textContent));
-    if (confirmBtn) { confirmBtn.click(); await sleep(500); }
+    if (confirmBtn) { confirmBtn.click(); await sleep(300); }
     else dialog.querySelector('.close, [class*="close"]')?.click();
   }
 
