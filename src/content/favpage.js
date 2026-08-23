@@ -36,9 +36,13 @@
         ?? '';
   }
 
-  function cardDropdown(card) {
-    // "..." trigger rendered inside the title element
-    return card.querySelector('.bili-card-dropdown');
+  // UP 主名与 BV 号：subtitle 的 span[title] 形如「UP名 · 收藏于08-21」
+  function cardMeta(card) {
+    const up = card.querySelector('.bili-video-card__author .bili-video-card__text span[title]')
+      ?.getAttribute('title')?.split('·')[0]?.trim() ?? '';
+    const href = card.querySelector('a[href*="/video/BV"]')?.getAttribute('href') ?? '';
+    const bvid = href.match(/\/video\/(BV\w+)/)?.[1] ?? '';
+    return { up, bvid };
   }
   // ── pagination (real DOM: .vui_pagenation) ──
   function pageButtons() {
@@ -66,7 +70,10 @@
 
   // 当前页条目清单（不做翻页——翻页由面板在处理完本页后显式驱动）
   function listCurrentPage() {
-    return getItemCards().map((c, i) => ({ index: i, title: cardTitle(c) }));
+    return getItemCards().map((c, i) => {
+      const meta = cardMeta(c);
+      return { index: i, title: cardTitle(c), upper: meta.up, bvid: meta.bvid };
+    });
   }
 
   function hasMorePages() { return Boolean(nextButton()); }

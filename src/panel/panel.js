@@ -192,7 +192,15 @@ $('scan').addEventListener('click', async () => {
 
         const cResp = await chrome.runtime.sendMessage({
           type: 'classifyOneBatch',
-          entries: [{ title: entry.title, intro: '', upper: { name: '' }, duration: null, bvid: '', id: -1, folderId: -1 }],
+          entries: [{
+            title: entry.title,
+            intro: '',
+            upper: { name: entry.upper ?? '' },
+            duration: null,
+            bvid: entry.bvid,
+            id: -1,
+            folderId: -1,
+          }],
           existingFolders: existing,
         });
         if (!cResp.ok) {
