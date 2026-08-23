@@ -44,15 +44,23 @@
     }
     #progress { font-variant-numeric: tabular-nums; }
 
-    /* 移动日志：常驻侧边栏底部区域 */
-    #log {
+    /* 详细日志：常驻侧边栏底部区域 */
+    #log-wrap {
       height: 34vh; min-height: 96px;
-      overflow-y: auto; overscroll-behavior: contain;
-      font-family: Consolas, monospace; font-size: 11.5px; line-height: 1.6;
-      padding: 6px 12px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      border-top: 1px solid var(--border);
       flex-shrink: 0; background: color-mix(in srgb, Canvas 94%, CanvasText);
     }
-    #log[hidden] { display: none; }
+    .log-head {
+      padding: 5px 12px 3px; font-size: 11.5px; color: var(--muted);
+      display: flex; align-items: center; gap: 8px;
+    }
+    #log-clear { padding: 1px 8px; font-size: 11px; }
+    #log {
+      flex: 1; overflow-y: auto; overscroll-behavior: contain;
+      font-family: Consolas, monospace; font-size: 11.5px; line-height: 1.6;
+      padding: 2px 12px 6px;
+    }
     .log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .log-ok { color: inherit; }
     .log-fail { color: #e05252; }
@@ -124,8 +132,11 @@
 
   <div id="status"></div>
 
-  <!-- 移动日志：逐条显示每次操作结果 -->
-  <div id="log" hidden></div>
+  <!-- 详细日志：常驻显示 -->
+  <div id="log-wrap">
+    <div class="log-head">详细日志 <button id="log-clear" class="ghost">清空</button></div>
+    <div id="log"><div class="log-line log-info">等待操作…</div></div>
+  </div>
 
   <footer>
     <button id="back" class="ghost">返回</button>

@@ -94,11 +94,9 @@ function showView(name) {
   $('back').hidden = name !== 'select';
   $('scan').hidden = name !== 'select';
 }
-
-// 移动日志：逐条追加，自动滚底。
+// 详细日志：逐条追加，自动滚底。
 function logLine(text, cls = 'log-info') {
   const box = $('log');
-  box.hidden = false;
   const line = document.createElement('div');
   line.className = `log-line ${cls}`;
   line.textContent = text; // textContent：远端文本不可信
@@ -110,6 +108,7 @@ function clearLog() {
   const box = $('log');
   box.textContent = '';
 }
+$('log-clear').addEventListener('click', clearLog);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -152,6 +151,8 @@ $('scan').addEventListener('click', async () => {
     logLine(`✗ ${found.error ?? '未找到收藏夹页面'}`, 'log-fail');
     return;
   }
+  const tab = found.tab;
+
   state.paused = false;
   $('pause').hidden = false;
   $('pause').textContent = '暂停';
