@@ -1,7 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const state = { plan: null, session: null, lastResult: null, created: null };
 
-function setStatus(text) { $('status').textContent = text ?? ''; } // textContent: API 错误文本不可信
+// 状态行 + 日志面板双写：所有 setStatus 的事件都会进日志区
+function setStatus(text) {
+  $('status').textContent = text ?? '';
+  if (text) logLine(text, 'log-info');
+}
 
 async function loadFolders() {
   try {
