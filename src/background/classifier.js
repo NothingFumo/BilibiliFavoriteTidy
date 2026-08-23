@@ -48,28 +48,57 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
   ].join('\n');
 }
 
-async function chatCompletion(config, prompt) {
-  let resp;
-  try {
-    resp = await fetch(`${config.llmBaseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.llmApiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.llmModel,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0,
-      }),
-    });
-  } catch (err) {
-    // TypeError: Failed to fetch == CORS 拦截或网络不可达
-    throw new Error(`无法连接 LLM 端点（${err.message}）。若为 CORS 拦截：该端点未返回跨域头，扩展无法直连，请换支持 CORS 的服务。`);
+const CHAT_TIMEOUT_MS = 90_000;            // LLM 生成慢；超时好过无限挂起
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RETRY_DELAYS_MS = [3000, 6000];      // 瞬时抖动退避重试两次
+
+async function chatCompletionOnce(config, prompt) {
+  const resp = await fetch(`${config.llmBaseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${config.llmApiKey}`,
+    },
+    body: JSON.stringify({
+      model: config.llmModel,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0,
+    }),
+    signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+  });
+  if (!resp.ok) {
+    const err = new Error(`LLM HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+    err.retryable = RETRYABLE_STATUS.has(resp.status);
+    throw err;
   }
-  if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
   const json = await resp.json();
   return json.choices?.[0]?.message?.content ?? '';
+}
+
+// 不稳定网关的典型表现：有时回 5xx，有时直接掐断 TCP（客户端看到
+// TypeError: Failed to fetch == 连接重置/DNS/TLS 失败/服务端断连）。
+// 注意：本扩展声明了 <all_urls> host_permissions，扩展上下文 fetch 不受
+// CORS 限制，此类失败与 CORS 无关，属网络层瞬断 —— 自动重试即可恢复。
+async function chatCompletion(config, prompt) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt - 1]));
+    try {
+      return await chatCompletionOnce(config, prompt);
+    } catch (err) {
+      lastErr = err;
+      const transient = err.retryable || err instanceof TypeError
+        || err.name === 'TimeoutError' || err.name === 'AbortError';
+      if (!transient) break; // 4xx 配置类错误（401/404 等）重试无意义
+    }
+  }
+  if (lastErr instanceof TypeError) {
+    throw new Error(`无法连接 LLM 端点（${lastErr.message}，已自动重试 ${RETRY_DELAYS_MS.length} 次仍失败）：网络层瞬断——多为该中转服务不稳定或本机网络波动。`);
+  }
+  if (lastErr?.name === 'TimeoutError' || lastErr?.name === 'AbortError') {
+    throw new Error(`LLM 请求超时（${CHAT_TIMEOUT_MS / 1000} 秒无响应，含重试）：端点过慢或不可用。`);
+  }
+  throw lastErr;
 }
 
 // Tolerant extraction of the first JSON array, with per-item normalization.
