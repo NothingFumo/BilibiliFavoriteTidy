@@ -224,7 +224,7 @@ $('scan').addEventListener('click', async () => {
         let v;
         if (cv.ok && cv.hit) {
           v = { category: cv.hit.category, confidence: cv.hit.confidence, reason: `${cv.hit.reason}（缓存）` };
-          logLine(`${label} 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
+          logLine(`[第${pageNo}页] 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
         } else {
           setStatus(`第${pageNo}页 获取详情：${entry.title}`);
           const en = await chrome.runtime.sendMessage({
@@ -310,17 +310,21 @@ $('scan').addEventListener('click', async () => {
         }
 
         setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);
-        // 建夹等操作后页面可能重排——按标题重新定位索引
-        const fresh = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
-        let idx = fresh.ok ? fresh.items.findIndex((it) => it.title === entry.title) : -1;
-        if (idx < 0) {
-          logLine(`✗ ${entry.title} 在页面上未找到（可能已被移走），跳过`, 'log-fail');
-          results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: false, error: '条目已不在当前源夹页面' });
-          continue;
+        // 移动 + 内联重试：瞬时失败（风控/渲染未就绪）等 2s 再试，最多 2 次
+        let mResp = null;
+        for (let attempt = 0; attempt <= 2; attempt++) {
+          if (attempt > 0) {
+            logLine(`⏳ 移动失败，${attempt === 1 ? '2' : '5'} 秒后重试（${attempt}/2）`, 'log-info');
+            await sleep(attempt === 1 ? 2000 : 5000);
+          }
+          const fresh = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
+          const idx = fresh.ok ? fresh.items.findIndex((it) => it.title === entry.title) : -1;
+          if (idx < 0) { mResp = { ok: false, error: '条目已不在当前源夹页面' }; break; }
+          mResp = await chrome.tabs.sendMessage(tab.id, {
+            type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,
+          });
+          if (mResp.ok) break;
         }
-        const mResp = await chrome.tabs.sendMessage(tab.id, {
-          type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,
-        });
         if (!mResp.ok) {
           logLine(`✗ ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
           results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: false, error: mResp.error });
