@@ -397,7 +397,7 @@ $('scan').addEventListener('click', async () => {
       setStatus(`已中止：处理 ${doneCount} 条，耗时 ${elapsed}`);
       logLine(`■ 已中止：处理 ${doneCount} 条 / 耗时 ${elapsed}`, 'log-fail');
       // 中止也展示已处理部分，避免已移动条目无据可查
-      if (results.length) { state.lastResult = { results }; renderResults(results); showView('report'); $('retry').hidden = !results.some((r) => !r.ok); }
+      if (results.length) { state.lastResult = { results }; renderResults(results); showView('report'); }
     } else {
       setStatus(`失败: ${err.message}`);
       logLine(`✗ ${err.message}`, 'log-fail');
@@ -417,7 +417,6 @@ function finishRun(results, okCount, skipCount, elapsed) {
   state.lastResult = { results };
   renderResults(results);
   showView('report');
-  $('retry').hidden = !results.some((r) => !r.ok);
   const total = results.length + skipCount;
   const rate = elapsed && total ? `，均速 ${fmtDur(Math.round(msOf(elapsed) / Math.max(total, 1)))}/条` : '';
   setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount} · 共 ${total} 条 · 耗时 ${elapsed}${rate}`);
@@ -473,64 +472,11 @@ function renderResults(results) {
   }
 }
 
-// 重试：仅重跑上一轮失败的条目（逐条流水线复用）。
-$('retry').addEventListener('click', async () => {
-  const last = state.lastResult;
-  if (!last) return;
-  if (state.running) return; // 主流水线进行中不允许重试，避免双流水线抢页面
-  const failed = last.results.filter((r) => !r.ok);
-  if (!failed.length) { $('retry').hidden = true; return; }
-  setBusy(true);
-  const [tab] = await chrome.tabs.query({ url: 'https://space.bilibili.com/*/favlist*' });
-  if (!tab) { setStatus('未找到收藏夹页面，无法重试'); setBusy(false); return; }
-  let fixed = 0;
-  for (const r of failed) {
-    setStatus(`重试：${r.entry.title}`);
-    // 失败条目仍在源夹某页：逐页找它（重试量小，可接受）。bvid 优先匹配，
-    // 多张失效卡同标题时也能唯一定位。
-    const mResp = await retryMoveByKey(tab.id, r.entry, r.toFolderTitle);
-    if (mResp.ok) {
-      fixed++; r.ok = true;
-      logLine(`✓ 重试成功 ${r.entry.title} → ${r.toFolderTitle}`, 'log-ok');
-      renderResults(last.results);
-    } else {
-      logLine(`✗ 重试仍失败 ${r.entry.title}：${mResp.error}`, 'log-fail');
-    }
-  }
-  setBusy(false);
-  const still = last.results.some((x) => !x.ok);
-  $('retry').hidden = !still;
-  setStatus(`重试完成：${fixed}/${failed.length} 成功` + (still ? `，剩 ${failed.length - fixed} 条未成功` : ''));
-});
-
 function setBusy(b) {
-  // 运行中锁住「开始整理」与「重试失败项」，防止双流水线同时驱动收藏页
+  // 运行中锁住「开始整理」，防止与重跑操作并发驱动收藏页
   $('scan').disabled = b || !selectedIds().length;
-  $('retry').disabled = b;
   if (!b) $('stop').disabled = false; // 复位中止按钮，供下一轮使用
 }
-
-async function retryMoveByKey(tabId, entry, targetFolder) {
-  for (;;) {
-    const cur = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
-    if (!cur?.ok) return { ok: false, error: cur?.error ?? '与收藏页通信失败' };
-    const hit = cur.items.find((it) => (entry.bvid ? it.bvid === entry.bvid : it.title === entry.title));
-    if (hit) {
-      const m = await chrome.tabs.sendMessage(tabId, { type: 'FAV_MOVE_BY_INDEX', index: hit.index, targetFolder });
-      if (!m.ok) return m;
-      // 确认消失才算成功，与主流水线标准一致
-      const gone = await waitFor(async () => {
-        const c = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
-        return c?.ok && !c.items.some((it) => (entry.bvid ? it.bvid === entry.bvid : it.title === entry.title));
-      }, 8000, 500);
-      return gone ? { ok: true } : { ok: false, error: '移动后条目仍停留在源夹页面' };
-    }
-    if (!cur.hasMore) return { ok: false, error: `全部分页未找到「${entry.title}」` };
-    const nxt = await chrome.tabs.sendMessage(tabId, { type: 'FAV_NEXT_PAGE' });
-    if (!nxt.ok) return { ok: false, error: '翻页失败' };
-  }
-}
-
 
 $('settings').addEventListener('click', () => {
   $('settings-overlay').classList.add('open');
