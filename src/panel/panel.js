@@ -162,6 +162,19 @@ $('scan').addEventListener('click', async () => {
     let pageNo = 0;
     let okCount = 0, skipCount = 0;
     let created = {}; // category -> id
+
+    // ── 条目身份稳定化 ──
+    // SPA 重渲染的过渡期里，卡片会短暂丢失 /video/BV 链接，导致同一张卡
+    // 在相邻两次快照中 bvid 一有一无。若直接用 bvid||标题 当键，键会在两次
+    // 快照间翻转 → 已处理判断失效（重复分类/移动）、移动定位失败（假报
+    // 「条目已不在」）。因此：见到过 bvid 就记入 标题->bvid 映射并永久复用，
+    // 缺 bvid 的快照归一到已知 bvid；从未见过的才退回标题键。
+    const knownBv = new Map(); // title -> bvid，跨页累积
+    const keyOf = (it) => {
+      if (it.bvid) { knownBv.set(it.title, it.bvid); return it.bvid; }
+      return knownBv.get(it.title) ?? `t:${it.title}`;
+    };
+
     for (;;) {
       pageNo += 1;
       const list = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
@@ -170,11 +183,7 @@ $('scan').addEventListener('click', async () => {
 
       logLine(`[第 ${pageNo} 页] 共 ${list.items.length} 条`, 'log-info');
 
-      // 处理本页：以「条目键」为准。移动成功后 SPA 前移补位；
-      // 跳过的条目标记已处理，取下一条未处理的。
-      // 键优先用 bvid——失效视频标题全部相同（「已失效视频」），按标题去重
-      // 会把同页其余失效卡误判为已处理。
-      const keyOf = (it) => it.bvid || `t:${it.title}`;
+      // 处理本页：移动成功后 SPA 前移补位；跳过的条目标记已处理。
       const processed = new Set();
       for (;;) {
         const cur = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
@@ -190,12 +199,15 @@ $('scan').addEventListener('click', async () => {
         let v;
         if (cv.ok && cv.hit) {
           v = { category: cv.hit.category, confidence: cv.hit.confidence, reason: `${cv.hit.reason}（缓存）` };
+          logLine(`[第${pageNo}页] 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
         } else if (entry.dead) {
           // 失效视频：元数据全被 B 站抹掉，分类无意义——直接移入固定「失效」夹
           v = { category: '失效', reason: '失效视频直移' };
           logLine(`[第${pageNo}页] 失效视频 → 「失效」`, 'log-info');
         } else {
-          // 正常条目：enrich 元数据后走 LLM 分类
+          // 正常条目：enrich 元数据后走 LLM 分类；gate 放在每步之间，
+          // 暂停即时生效而不是跑完当前条目
+          await gate();
           setStatus(`第${pageNo}页 获取详情：${entry.title}`);
           const en = await chrome.runtime.sendMessage({
             type: 'enrichEntry',
@@ -204,6 +216,7 @@ $('scan').addEventListener('click', async () => {
           });
           const enriched = en.ok ? en.entry : null;
 
+          await gate();
           setStatus(`第${pageNo}页 分类：${entry.title}`);
           const cResp = await chrome.runtime.sendMessage({
             type: 'classifyOneBatch',
@@ -280,24 +293,42 @@ $('scan').addEventListener('click', async () => {
         }
 
         setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);
-        // 移动 + 内联重试：瞬时失败（风控/渲染未就绪）等 2s 再试，最多 2 次
+        // 移动 + 确认：uiMoveCard 点完确定只等 400ms，SPA 重渲染可能更久，
+        // 期间旧卡仍在/新列表未就绪。以「该 key 从当前页消失」为移动成功的
+        // 唯一标准，轮询最多 8s；期间瞬时失败退避重试。
         let mResp = null;
         for (let attempt = 0; attempt <= 2; attempt++) {
           if (attempt > 0) {
             logLine(`⏳ 移动失败，${attempt === 1 ? '2' : '5'} 秒后重试（${attempt}/2）`, 'log-info');
             await sleep(attempt === 1 ? 2000 : 5000);
+            await gate(); // 重试等待期间也可即时暂停
           }
           const fresh = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
-          const idx = fresh.ok ? fresh.items.findIndex((it) => keyOf(it) === keyOf(entry)) : -1;
-          if (idx < 0) { mResp = { ok: false, error: '条目已不在当前源夹页面' }; break; }
+          if (!fresh.ok) { mResp = { ok: false, error: fresh.error }; continue; }
+          const idx = fresh.items.findIndex((it) => keyOf(it) === keyOf(entry));
+          if (idx < 0) {
+            // 卡片已不在当前页 —— 视为移动成功（SPA 已把它移出源夹）
+            mResp = { ok: true };
+            break;
+          }
           mResp = await chrome.tabs.sendMessage(tab.id, {
             type: 'FAV_MOVE_BY_INDEX', index: idx, targetFolder: v.category,
           });
-          if (mResp.ok) break;
+          if (mResp.ok) {
+            // 点击已发出：确认消失（最多再等 8s），消失才算真成功
+            const gone = await waitFor(
+              async () => {
+                const cur = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
+                return cur?.ok && !cur.items.some((it) => keyOf(it) === keyOf(entry));
+              },
+              8000, 500);
+            if (gone) break;
+            mResp = { ok: false, error: '移动后条目仍停留在源夹页面' };
+          }
         }
         if (!mResp.ok) {
           logLine(`✗ ${entry.title} 移动失败：${mResp.error}`, 'log-fail');
-          results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: false, error: mResp.error });
+          results.push({ entry: { title: entry.title, bvid: entry.bvid }, toFolderTitle: v.category, ok: false, error: mResp.error });
         } else {
           logLine(`✓ ${entry.title} → ${v.category}`, 'log-ok');
           results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: true });
