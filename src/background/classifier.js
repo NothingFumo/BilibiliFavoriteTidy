@@ -80,6 +80,17 @@ async function chatCompletionOnce(config, prompt) {
 // 注意：本扩展声明了 <all_urls> host_permissions，扩展上下文 fetch 不受
 // CORS 限制，此类失败与 CORS 无关，属网络层瞬断 —— 自动重试即可恢复。
 async function chatCompletion(config, prompt) {
+  // 配置缺失时给出明确指引，而不是让空 URL 的 fetch 变成难懂的
+  // 「Failed to fetch」（fetch 相对/非法 URL 会直接抛 TypeError）
+  const missing = [
+    !config.llmBaseUrl && 'Base URL',
+    !config.llmApiKey && 'API Key',
+    !config.llmModel && '模型名',
+  ].filter(Boolean);
+  if (missing.length) {
+    throw new Error(`LLM 未配置（缺 ${missing.join('、')}）：请点面板右上角「设置」填写后保存`);
+  }
+
   let lastErr = null;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt - 1]));
@@ -93,7 +104,12 @@ async function chatCompletion(config, prompt) {
     }
   }
   if (lastErr instanceof TypeError) {
-    throw new Error(`无法连接 LLM 端点（${lastErr.message}，已自动重试 ${RETRY_DELAYS_MS.length} 次仍失败）：网络层瞬断——多为该中转服务不稳定或本机网络波动。`);
+    const url = config.llmBaseUrl || '';
+    // 非法/空 URL 的 fetch 同样抛 TypeError——与真实网络故障区分开
+    if (!/^https?:\/\//.test(url)) {
+      throw new Error(`Base URL 无效（当前：${url ? `「${url}」` : '为空'}）：需以 https:// 开头的完整地址（如 https://xxx/v1）。请到「设置」修正`);
+    }
+    throw new Error(`无法连接 LLM 端点 ${url}（已自动重试 ${RETRY_DELAYS_MS.length} 次仍失败）：网络层瞬断——多为该中转服务不稳定或本机网络波动`);
   }
   if (lastErr?.name === 'TimeoutError' || lastErr?.name === 'AbortError') {
     throw new Error(`LLM 请求超时（${CHAT_TIMEOUT_MS / 1000} 秒无响应，含重试）：端点过慢或不可用。`);
