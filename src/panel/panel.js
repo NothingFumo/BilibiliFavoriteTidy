@@ -71,11 +71,11 @@ $('pause').addEventListener('click', () => {
 });
 
 // 中止：设置 stop 标志，下一个 gate 检查点抛出 __STOP__ 结束整轮
-$('pause').addEventListener('contextmenu', (e) => {
-  e.preventDefault();
+$('stop').addEventListener('click', () => {
   if (!state.running) return;
   state.stop = true;
   state.paused = false; // 若正挂起在暂停闸门，解除以尽快到达检查点
+  $('stop').disabled = true; // 防重复点击；流水线结束后由 setBusy 复位
   logLine('■ 请求中止…', 'log-fail');
 });
 
@@ -161,6 +161,7 @@ $('scan').addEventListener('click', async () => {
   state.running = true;
   $('pause').hidden = false;
   $('pause').textContent = '暂停';
+  $('stop').hidden = false;
   setBusy(true);
   clearLog();
   const results = [];
@@ -380,9 +381,9 @@ $('scan').addEventListener('click', async () => {
     }
   } finally {
     setBusy(false);
-    state.running = false;
     state.paused = false;
     $('pause').hidden = true;
+    $('stop').hidden = true;
     $('progress').textContent = '';
   }
 });
@@ -462,11 +463,14 @@ $('retry').addEventListener('click', async () => {
   $('retry').hidden = !still;
   setStatus(`重试完成：${fixed}/${failed.length} 成功` + (still ? `，剩 ${failed.length - fixed} 条未成功` : ''));
 });
+
 function setBusy(b) {
   // 运行中锁住「开始整理」与「重试失败项」，防止双流水线同时驱动收藏页
   $('scan').disabled = b || !selectedIds().length;
   $('retry').disabled = b;
+  if (!b) $('stop').disabled = false; // 复位中止按钮，供下一轮使用
 }
+
 async function retryMoveByKey(tabId, entry, targetFolder) {
   for (;;) {
     const cur = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
