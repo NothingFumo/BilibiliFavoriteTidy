@@ -63,11 +63,20 @@ function refreshButtons() {
 }
 
 
-// 暂停/继续：面板侧闸门，不中断流水线状态
+// 暂停/继续 + 中止：面板侧闸门，不中断流水线状态
 $('pause').addEventListener('click', () => {
   state.paused = !state.paused;
   $('pause').textContent = state.paused ? '继续' : '暂停';
   logLine(state.paused ? '⏸ 已暂停（点「继续」恢复）' : '▶ 继续', 'log-info');
+});
+
+// 中止：设置 stop 标志，下一个 gate 检查点抛出 __STOP__ 结束整轮
+$('pause').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (!state.running) return;
+  state.stop = true;
+  state.paused = false; // 若正挂起在暂停闸门，解除以尽快到达检查点
+  logLine('■ 请求中止…', 'log-fail');
 });
 
 function clearLog() {
@@ -77,6 +86,15 @@ function clearLog() {
 $('log-clear').addEventListener('click', clearLog);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 轮询等待异步谓词为真；超时返回 null。供移动消失确认使用。
+async function waitFor(predicate, timeoutMs, stepMs = 300) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await predicate()) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep(stepMs);
+  }
+}
 function showView(name) {
   // 'select' = 源夹选择；'report' = 结果卡片。无返回按钮：一轮结束即停在报告页。
   const planLike = name === 'plan' || name === 'report';
@@ -349,14 +367,17 @@ $('scan').addEventListener('click', async () => {
       if (!nxt.ok) { logLine('✗ 翻页失败，停止', 'log-fail'); break; }
     }
 
-    state.lastResult = { results };
-    renderResults(results);
-    showView('report');
-    $('retry').hidden = !results.some((r) => !r.ok);
-    setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount}`);
+    // 正常完成：落报告页
+    finishRun(results, okCount, skipCount);
   } catch (err) {
-    if (err.message === '__STOP__') setStatus('已中止');
-    else setStatus(`失败: ${err.message}`);
+    if (err.message === '__STOP__') {
+      setStatus('已中止');
+      // 中止也展示已处理部分，避免已移动条目无据可查
+      if (results.length) { state.lastResult = { results }; renderResults(results); showView('report'); $('retry').hidden = !results.some((r) => !r.ok); }
+    } else {
+      setStatus(`失败: ${err.message}`);
+      logLine(`✗ ${err.message}`, 'log-fail');
+    }
   } finally {
     setBusy(false);
     state.running = false;
@@ -366,26 +387,47 @@ $('scan').addEventListener('click', async () => {
   }
 });
 
+// 一轮结束（正常完成）：写结果、切报告页、汇总状态
+function finishRun(results, okCount, skipCount) {
+  state.lastResult = { results };
+  renderResults(results);
+  showView('report');
+  $('retry').hidden = !results.some((r) => !r.ok);
+  setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount}`);
+}
 
-
-
-
-function renderResults(results, total, skipped) {
+function renderResults(results) {
   const view = $('view-plan');
   view.textContent = '';
+  if (!results.length) {
+    const empty = document.createElement('div');
+    empty.className = 'card';
+    empty.textContent = '本轮没有可移动的条目（全部留原地或失败）';
+    view.append(empty);
+    return;
+  }
   for (const r of results) {
     const card = document.createElement('div');
     card.className = 'card' + (!r.ok ? ' low' : '');
     const row = document.createElement('div');
     row.className = 'title-row';
-    const link = document.createElement('a');
-    link.href = `https://www.bilibili.com/video/${r.entry.bvid}`;
-    link.target = '_blank';
-    link.textContent = r.entry.title;
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'entry-title';
+    titleSpan.textContent = r.entry.title;
+    if (r.entry.bvid) {
+      const link = document.createElement('a');
+      link.href = `https://www.bilibili.com/video/${r.entry.bvid}`;
+      link.target = '_blank';
+      link.append(titleSpan);
+      row.append(link);
+    } else {
+      // 失效视频无 bvid：不可链接
+      row.append(titleSpan);
+    }
     const st = document.createElement('span');
     st.className = 'conf';
     st.textContent = r.ok ? `→ ${r.toFolderTitle}` : `✗ ${r.error?.slice(0, 40)}`;
-    row.append(link, st);
+    row.append(st);
     card.append(row);
     view.append(card);
   }
@@ -395,6 +437,7 @@ function renderResults(results, total, skipped) {
 $('retry').addEventListener('click', async () => {
   const last = state.lastResult;
   if (!last) return;
+  if (state.running) return; // 主流水线进行中不允许重试，避免双流水线抢页面
   const failed = last.results.filter((r) => !r.ok);
   if (!failed.length) { $('retry').hidden = true; return; }
   setBusy(true);
@@ -403,35 +446,49 @@ $('retry').addEventListener('click', async () => {
   let fixed = 0;
   for (const r of failed) {
     setStatus(`重试：${r.entry.title}`);
-    // 失败条目仍在源夹某页：逐页找它（重试量小，可接受）
-    const mResp = await retryMoveByTitle(tab.id, r.entry.title, r.toFolderTitle);
-    if (mResp.ok) { fixed++; r.ok = true; logLine(`✓ 重试成功 ${r.entry.title} → ${r.toFolderTitle}`, 'log-ok'); }
-    else logLine(`✗ 重试仍失败 ${r.entry.title}：${mResp.error}`, 'log-fail');
+    // 失败条目仍在源夹某页：逐页找它（重试量小，可接受）。bvid 优先匹配，
+    // 多张失效卡同标题时也能唯一定位。
+    const mResp = await retryMoveByKey(tab.id, r.entry, r.toFolderTitle);
+    if (mResp.ok) {
+      fixed++; r.ok = true;
+      logLine(`✓ 重试成功 ${r.entry.title} → ${r.toFolderTitle}`, 'log-ok');
+      renderResults(last.results);
+    } else {
+      logLine(`✗ 重试仍失败 ${r.entry.title}：${mResp.error}`, 'log-fail');
+    }
   }
   setBusy(false);
-  if (!state.lastResult.results.some((x) => !x.ok)) $('retry').hidden = true;
-  setStatus(`重试完成：${fixed}/${failed.length} 成功`);
+  const still = last.results.some((x) => !x.ok);
+  $('retry').hidden = !still;
+  setStatus(`重试完成：${fixed}/${failed.length} 成功` + (still ? `，剩 ${failed.length - fixed} 条未成功` : ''));
 });
-
-// 重试辅助：逐页找标题对应的卡片并移动（重试量小）。
-async function retryMoveByTitle(tabId, title, targetFolder) {
+function setBusy(b) {
+  // 运行中锁住「开始整理」与「重试失败项」，防止双流水线同时驱动收藏页
+  $('scan').disabled = b || !selectedIds().length;
+  $('retry').disabled = b;
+}
+async function retryMoveByKey(tabId, entry, targetFolder) {
   for (;;) {
-    const cur = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' });
-    if (!cur.ok) return { ok: false, error: cur.error };
-    const hit = cur.items.find((it) => it.title === title);
+    const cur = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
+    if (!cur?.ok) return { ok: false, error: cur?.error ?? '与收藏页通信失败' };
+    const hit = cur.items.find((it) => (entry.bvid ? it.bvid === entry.bvid : it.title === entry.title));
     if (hit) {
-      return chrome.tabs.sendMessage(tabId, { type: 'FAV_MOVE_BY_INDEX', index: hit.index, targetFolder });
+      const m = await chrome.tabs.sendMessage(tabId, { type: 'FAV_MOVE_BY_INDEX', index: hit.index, targetFolder });
+      if (!m.ok) return m;
+      // 确认消失才算成功，与主流水线标准一致
+      const gone = await waitFor(async () => {
+        const c = await chrome.tabs.sendMessage(tabId, { type: 'FAV_LIST_CURRENT' }).catch(() => null);
+        return c?.ok && !c.items.some((it) => (entry.bvid ? it.bvid === entry.bvid : it.title === entry.title));
+      }, 8000, 500);
+      return gone ? { ok: true } : { ok: false, error: '移动后条目仍停留在源夹页面' };
     }
-    if (!cur.hasMore) return { ok: false, error: `全部分页未找到「${title}」` };
+    if (!cur.hasMore) return { ok: false, error: `全部分页未找到「${entry.title}」` };
     const nxt = await chrome.tabs.sendMessage(tabId, { type: 'FAV_NEXT_PAGE' });
     if (!nxt.ok) return { ok: false, error: '翻页失败' };
   }
 }
 
 
-function setBusy(b) {
-  $('scan').disabled = b || !selectedIds().length;
-}
 $('settings').addEventListener('click', () => {
   $('settings-overlay').classList.add('open');
 });

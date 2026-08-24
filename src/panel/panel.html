@@ -112,6 +112,9 @@
       border-top: 1px solid var(--border); flex-shrink: 0; background: Canvas;
     }
     footer .spacer { flex: 1; }
+    .card .entry-title { font-weight: 500; }
+    /* 中止提示：右键「暂停」按钮 = 中止整轮 */
+    #pause { user-select: none; }
   </style>
 </head>
 <body>
@@ -139,7 +142,7 @@
   </div>
 
   <footer>
-    <button id="pause" class="ghost" hidden>暂停</button>
+    <button id="pause" class="ghost" hidden title="左键：暂停/继续；右键：中止本轮">暂停</button>
     <button id="retry" class="ghost" hidden>重试失败项</button>
     <span class="spacer"></span>
     <span id="progress"></span>
