@@ -113,7 +113,8 @@
     }
     footer .spacer { flex: 1; }
     .card .entry-title { font-weight: 500; }
-    /* 中止提示：右键「暂停」按钮 = 中止整轮 */
+    .report-bar { margin-bottom: 8px; }
+    #back { padding: 4px 10px; font-size: 12px; }
     #pause { user-select: none; }
   </style>
 </head>
@@ -131,7 +132,11 @@
   </section>
 
   <!-- 第二步：计划卡片流 -->
-  <section id="view-plan" hidden></section>
+  <section id="view-plan" hidden>
+    <div class="report-bar">
+      <button id="back" class="ghost">← 返回</button>
+    </div>
+  </section>
 
   <div id="status"></div>
 

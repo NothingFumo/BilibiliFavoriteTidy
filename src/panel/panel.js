@@ -104,6 +104,9 @@ function showView(name) {
   if (name === 'select') refreshButtons();
 }
 
+// 报告页「← 返回」：回到源夹选择视图，恢复「开始整理」按钮
+$('back').addEventListener('click', () => showView('select'));
+
 
 // 详细日志：逐条追加，自动滚底。
 function logLine(text, cls = 'log-info') {
@@ -428,12 +431,19 @@ function msOf(text) {
 
 function renderResults(results) {
   const view = $('view-plan');
-  view.textContent = '';
+  // 只重绘卡片流容器，保留返回按钮栏
+  let list = document.getElementById('result-list');
+  if (!list) {
+    list = document.createElement('div');
+    list.id = 'result-list';
+    view.append(list);
+  }
+  list.textContent = '';
   if (!results.length) {
     const empty = document.createElement('div');
     empty.className = 'card';
     empty.textContent = '本轮没有可移动的条目（全部留原地或失败）';
-    view.append(empty);
+    list.append(empty);
     return;
   }
   for (const r of results) {
@@ -459,7 +469,7 @@ function renderResults(results) {
     st.textContent = r.ok ? `→ ${r.toFolderTitle}` : `✗ ${r.error?.slice(0, 40)}`;
     row.append(st);
     card.append(row);
-    view.append(card);
+    list.append(card);
   }
 }
 
