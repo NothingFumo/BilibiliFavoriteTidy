@@ -3,9 +3,11 @@
 // both done by simulating user interaction with the SPA.
 //
 // Protocol (messages from the side panel):
-//   { type: 'FAV_PING' }
-//   { type: 'FAV_LIST_ALL' }        -> walk pagination, return every entry
-//   { type: 'FAV_MOVE_BY_TITLE', title, targetFolder } -> move & re-list
+//   { type: 'FAV_PING' }                                  -> liveness probe
+//   { type: 'FAV_LIST_CURRENT' }                          -> current page items + hasMore
+//   { type: 'FAV_NEXT_PAGE' }                             -> paginate
+//   { type: 'FAV_CREATE_FOLDER', title }                  -> UI folder creation
+//   { type: 'FAV_MOVE_BY_INDEX', index, targetFolder }    -> single move via dropdown
 //
 // After each successful move the SPA re-renders the current page, so we
 // always re-scan cards fresh instead of caching indices.
@@ -136,8 +138,6 @@
     needRestore = true; // 面板收到 ok 后会等我们跳回源夹并重新注入
     await restoreSourcePage();
   }
-
-  function getItemCardsForSidebar(_el) { return getItemCards(); }
 
   // ── single move via UI (real DOM: .bili-card-dropdown trigger) ──
   async function uiMoveCard(card, targetFolder) {

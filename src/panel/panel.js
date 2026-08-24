@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { plan: null, session: null, lastResult: null, created: null };
+const state = { session: null, lastResult: null };
 
 // 状态行 + 日志面板双写：所有 setStatus 的事件都会进日志区
 function setStatus(text) {

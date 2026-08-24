@@ -1,9 +1,7 @@
 // Service worker: stateless message router. Every handler completes quickly;
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
-import { loadConfig } from '../shared/config.js';
-import { loadVerdictCache } from '../shared/verdict-cache.js';
-import { initRun, classifyChunk, ensureFolder, moveOne, enrichOne } from './organizer.js';
+import { initRun, classifyChunk, ensureFolder, enrichOne } from './organizer.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders } from './bilibili-favorites.js';
@@ -18,19 +16,6 @@ chrome.sidePanel
   .catch((err) => console.error('setPanelBehavior failed:', err));
 
 const handlers = {
-  ping: () => ({ ok: true }),
-  testLlm: async () => {
-    const cfg = await loadConfig();
-    if (!cfg.llmApiKey) return { ok: false, error: '未填写 API Key' };
-    const resp = await fetch(`${cfg.llmBaseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.llmApiKey}` },
-      body: JSON.stringify({ model: cfg.llmModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
-    });
-    if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}: ${(await resp.text()).slice(0, 160)}` };
-    const json = await resp.json();
-    return { ok: true, model: json.model ?? cfg.llmModel };
-  },
   // One short call per message; the panel sequences them entry-by-entry.
   listFolders: async () => {
     const cookies = await getBilibiliCookies();
@@ -41,7 +26,6 @@ const handlers = {
   fetchEntries: (msg) => initRun(msg.sourceFolderIds, { skipEntries: Boolean(msg.skipEntries) }).then((ctx) => ({ ok: true, ...ctx })),
   classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders).then((verdicts) => ({ ok: true, verdicts })),
   createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
-  moveSingle: (msg) => moveOne(msg.action, msg.mid, msg.cookies).then(() => ({ ok: true })),
   enrichEntry: (msg) => enrichOne(msg).then((entry) => ({ ok: true, entry })),
   cachedVerdict: async (msg) => {
     const cache = await loadVerdictCache();

@@ -3,7 +3,7 @@
 // holds long work (MV3 kills idle SWs ~30s -> message channel would close).
 import { getBilibiliCookies, isLoggedIn } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
-import { listOwnFolders, listFolderContents, createFolder, moveResources } from './bilibili-favorites.js';
+import { listOwnFolders, listFolderContents, createFolder } from './bilibili-favorites.js';
 import { call } from './bilibili-api.js';
 import { loadConfig } from '../shared/config.js';
 import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
@@ -96,11 +96,4 @@ export async function classifyChunk(entries, existingFolders, cfgOverride) {
 export async function ensureFolder(title, cookies) {
   const folder = await createFolder(title, 1, cookies); // private
   return folder.id;
-}
-
-// Move exactly one entry; independent transaction per favorite.
-export async function moveOne(action, mid, cookies) {
-  const dst = action.toFolderId;
-  if (!dst || dst === action.entry.fromFolderId) throw new Error('目标夹无效');
-  return moveResources(action.entry.fromFolderId, dst, mid, [{ id: action.entry.id }], cookies);
 }
