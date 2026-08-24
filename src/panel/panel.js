@@ -159,6 +159,9 @@ $('scan').addEventListener('click', async () => {
   state.paused = false;
   state.stop = false;
   state.running = true;
+  state.pausedMs = 0; // 暂停累计时长，gate 里累加；必须初始化否则计时 NaN
+  const runStart = Date.now();
+  let doneCount = 0; // 已处理条目（含失败/留原地），驱动进度行
   $('pause').hidden = false;
   $('pause').textContent = '暂停';
   $('stop').hidden = false;
@@ -166,9 +169,23 @@ $('scan').addEventListener('click', async () => {
   clearLog();
   const results = [];
 
-  // 暂停闸门：每条处理前检查，暂停期间挂起；stop 时直接抛出结束
+  function fmtDur(ms) {
+    if (!Number.isFinite(ms)) return '—';
+    const s = Math.max(0, Math.round(ms / 1000));
+    return s >= 60 ? `${Math.floor(s / 60)}分${s % 60}秒` : `${s}秒`;
+  }
+  function updateProgress() {
+    const elapsed = Date.now() - runStart - state.pausedMs;
+    $('progress').textContent = `已处理${doneCount}条耗时${fmtDur(elapsed)}`;
+  }
+
+  // 暂停闸门：挂起期间累计 pausedMs，计时自动扣除暂停时长
   async function gate() {
+    if (!state.paused) { if (state.stop) throw new Error('__STOP__'); return; }
+    state.pausedMs = state.pausedMs || 0;
+    const p0 = Date.now();
     while (state.paused) await sleep(300);
+    state.pausedMs += Date.now() - p0;
     if (state.stop) throw new Error('__STOP__');
   }
   try {
@@ -252,13 +269,13 @@ $('scan').addEventListener('click', async () => {
           });
           if (!cResp.ok) {
             logLine(`✗ 分类失败：${cResp.error}（跳过）`, 'log-fail');
-            skipCount++;
+            skipCount++; doneCount++; updateProgress();
             continue;
           }
           v = cResp.verdicts[0];
         }
         logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
-        if (!v.category) { skipCount++; continue; } // 无类别留原地
+        if (!v.category) { skipCount++; doneCount++; updateProgress(); continue; } // 无类别留原地
 
         // 目标夹不存在则建：优先页面 UI（无风控），失败回退接口
         if (!folderByTitle[v.category] && !created[v.category]) {
@@ -354,7 +371,8 @@ $('scan').addEventListener('click', async () => {
           okCount++;
           adjustCounts(ids[0] ?? 0, -1, v.category, +1);
         }
-        $('progress').textContent = `${okCount}`;
+        doneCount++;
+        updateProgress();
       }
 
       logLine(`[第 ${pageNo} 页] 完成`, 'log-info');
@@ -369,10 +387,12 @@ $('scan').addEventListener('click', async () => {
     }
 
     // 正常完成：落报告页
-    finishRun(results, okCount, skipCount);
+    finishRun(results, okCount, skipCount, fmtDur(Date.now() - runStart - state.pausedMs));
   } catch (err) {
     if (err.message === '__STOP__') {
-      setStatus('已中止');
+      const elapsed = fmtDur(Date.now() - runStart - state.pausedMs);
+      setStatus(`已中止：处理 ${doneCount} 条，耗时 ${elapsed}`);
+      logLine(`■ 已中止：处理 ${doneCount} 条 / 耗时 ${elapsed}`, 'log-fail');
       // 中止也展示已处理部分，避免已移动条目无据可查
       if (results.length) { state.lastResult = { results }; renderResults(results); showView('report'); $('retry').hidden = !results.some((r) => !r.ok); }
     } else {
@@ -381,6 +401,7 @@ $('scan').addEventListener('click', async () => {
     }
   } finally {
     setBusy(false);
+    state.running = false;
     state.paused = false;
     $('pause').hidden = true;
     $('stop').hidden = true;
@@ -388,13 +409,21 @@ $('scan').addEventListener('click', async () => {
   }
 });
 
-// 一轮结束（正常完成）：写结果、切报告页、汇总状态
-function finishRun(results, okCount, skipCount) {
+// 一轮结束（正常完成）：写结果、切报告页、汇总状态（含耗时与均速）
+function finishRun(results, okCount, skipCount, elapsed) {
   state.lastResult = { results };
   renderResults(results);
   showView('report');
   $('retry').hidden = !results.some((r) => !r.ok);
-  setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount}`);
+  const total = results.length + skipCount;
+  const rate = elapsed && total ? `，均速 ${fmtDur(Math.round(msOf(elapsed) / Math.max(total, 1)))}/条` : '';
+  setStatus(`完成：移动 ${okCount} / 失败 ${results.length - okCount} / 留原地 ${skipCount} · 共 ${total} 条 · 耗时 ${elapsed}${rate}`);
+}
+
+// 「x分y秒」/「y秒」 → 毫秒（仅供均速换算）
+function msOf(text) {
+  const m = text.match(/(?:(\d+)分)?(\d+)秒/);
+  return m ? (+m[1] || 0) * 60_000 + (+m[2]) * 1000 : 0;
 }
 
 function renderResults(results) {
