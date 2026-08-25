@@ -58,6 +58,14 @@ function selectedIds() {
   return [...document.querySelectorAll('#folders input:checked')].map((i) => Number(i.value));
 }
 
+// 选中收藏夹的 {id, title}：跳转侧栏时需要标题来定位点击目标
+function selectedFolders() {
+  return [...document.querySelectorAll('#folders input:checked')].map((cb) => ({
+    id: Number(cb.value),
+    title: cb.closest('.folder')?.querySelector('span')?.textContent.trim() ?? '',
+  }));
+}
+
 function refreshButtons() {
   $('scan').disabled = !selectedIds().length;
 }
@@ -189,6 +197,30 @@ $('scan').addEventListener('click', async () => {
     return;
   }
   const tab = found.tab;
+
+  // ── 阶段0.5：跳转到第一个选中收藏夹的页面 ──
+  // 多选时逐夹整理；模拟点击侧栏项切换（SPA 内切换，不整页刷新，
+  // 避免 Frame removed 瞬态错误与 content script 重注入等待）
+  const first = selectedFolders().find((f) => f.id === ids[0]);
+  if (!first) return;
+  if (!found.tab.url || !found.tab.url.includes(`fid=${first.id}`)) {
+    setStatus(`跳转到收藏夹「${first.title}」…`);
+    logLine(`→ 跳转收藏夹「${first.title}」`, 'log-info');
+    const nav = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_GOTO_FOLDER', title: first.title });
+    if (!nav.ok) {
+      logLine(`✗ 侧栏跳转失败：${nav.error}，回退整页跳转`, 'log-fail');
+      const targetUrl = `https://space.bilibili.com/${state.session.mid}/favlist?fid=${first.id}&ftype=create`;
+      await chrome.tabs.update(tab.id, { url: targetUrl });
+      await sleep(2500);
+      for (let w = 1; w <= 10; w++) {
+        try {
+          const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
+          if (pong?.ok) break;
+        } catch { /* 尚未注入完成 */ }
+        await sleep(1200);
+      }
+    }
+  }
 
   state.paused = false;
   state.stop = false;
