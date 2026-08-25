@@ -80,6 +80,39 @@
     return true;
   }
 
+  // ── sort + page state ──
+  // B站建夹后会跳进新夹；回源 URL 时默认重置为「最近收藏」第 1 页。
+  // 记录当前排序 tab 与页码，恢复后显式点回，避免用户在「最多播放」/
+  // 「最近投稿」整理时被悄悄切换数据集。
+  const SORT_LABELS = new Set(['最近收藏', '最多播放', '最近投稿']);
+
+  function sortTabs() {
+    return [...document.querySelectorAll('.radio-filter__item')]
+      .filter((el) => SORT_LABELS.has(el.textContent.trim()));
+  }
+
+  function activeSort() {
+    return sortTabs().find((el) => el.classList.contains('radio-filter__item--active'))?.textContent.trim() ?? '最近收藏';
+  }
+
+  function activePage() {
+    return Number(activePageBtn()?.textContent.trim() ?? 1);
+  }
+
+  async function restoreListState(snapshot) {
+    const tab = sortTabs().find((el) => el.textContent.trim() === snapshot.sort);
+    if (tab && !tab.classList.contains('radio-filter__item--active')) {
+      tab.click();
+      const switched = await waitFor(() => activeSort() === snapshot.sort, 8000);
+      if (!switched) throw new Error(`未能恢复排序「${snapshot.sort}」`);
+      await sleep(300);
+    }
+
+    for (let page = activePage(); page < snapshot.page; page += 1) {
+      if (!await gotoNextPage()) throw new Error(`未能恢复到第 ${snapshot.page} 页`);
+    }
+  }
+
   // 当前页条目清单（不做翻页——翻页由面板在处理完本页后显式驱动）
   function listCurrentPage() {
     return getItemCards().map((c, i) => {
@@ -94,10 +127,28 @@
   function hasMorePages() { return Boolean(nextButton()); }
   // ── UI 建夹：点侧栏「新建收藏夹」→ 填名 → 确定 ──
   // 建夹后 B 站 SPA 会跳转到新夹页面，源夹条目从 DOM 消失——
-  // 因此进入前记住当前 URL，建完强制导航回来并等列表渲染。
+  const RESTORE_KEY = 'bft-favlist-restore';
   let sourceUrl = null; // 由 FAV_LIST_CURRENT 首次调用时记录
-
   let needRestore = false; // 建夹后需要跳回源夹页
+
+  function snapshotSourceState() {
+    sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
+      url: location.href,
+      sort: activeSort(),
+      page: activePage(),
+    }));
+  }
+
+  async function restorePendingState() {
+    const raw = sessionStorage.getItem(RESTORE_KEY);
+    if (!raw) return;
+    let snapshot;
+    try { snapshot = JSON.parse(raw); } catch { sessionStorage.removeItem(RESTORE_KEY); return; }
+    // 尚未回到源页，uiCreateFolder 的延迟导航会负责跳回。
+    if (snapshot.url !== location.href) return;
+    await restoreListState(snapshot);
+    sessionStorage.removeItem(RESTORE_KEY);
+  }
 
   async function restoreSourcePage() {
     if (needRestore && sourceUrl && location.href !== sourceUrl) {
@@ -112,6 +163,7 @@
   }
 
   async function uiCreateFolder(title) {
+    snapshotSourceState();
     const createBtn = [...document.querySelectorAll('.fav-collapse-create, [class*="collapse-create"]')]
       .find((el) => el.offsetParent !== null && /新建收藏夹/.test(el.textContent));
     if (!createBtn) throw new Error('未找到「新建收藏夹」入口');
@@ -195,6 +247,8 @@
 
         // 当前页条目 + 是否还有下一页
         if (msg.type === 'FAV_LIST_CURRENT') {
+          // 建夹导航回源夹后，先恢复原排序 Tab 与页码，再让面板继续处理
+          await restorePendingState();
           // 首次调用记录源夹页面 URL，供建夹后跳回
           if (!sourceUrl && getItemCards().length > 0) sourceUrl = location.href;
           sendResponse({ ok: true, items: listCurrentPage(), hasMore: hasMorePages() });

@@ -95,6 +95,12 @@ async function waitFor(predicate, timeoutMs, stepMs = 300) {
     await sleep(stepMs);
   }
 }
+
+function fmtDur(ms) {
+  if (!Number.isFinite(ms)) return '—';
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}分${s % 60}秒` : `${s}秒`;
+}
 function showView(name) {
   // 'select' = 源夹选择；'report' = 结果卡片。无返回按钮：一轮结束即停在报告页。
   const planLike = name === 'plan' || name === 'report';
@@ -172,11 +178,6 @@ $('scan').addEventListener('click', async () => {
   clearLog();
   const results = [];
 
-  function fmtDur(ms) {
-    if (!Number.isFinite(ms)) return '—';
-    const s = Math.max(0, Math.round(ms / 1000));
-    return s >= 60 ? `${Math.floor(s / 60)}分${s % 60}秒` : `${s}秒`;
-  }
   function updateProgress() {
     const elapsed = Date.now() - runStart - state.pausedMs;
     $('progress').textContent = `已处理${doneCount}条耗时${fmtDur(elapsed)}`;
