@@ -8,7 +8,7 @@ async function init() {
     $('llmBaseUrl').value = cfg.llmBaseUrl;
     $('llmApiKey').value = cfg.llmApiKey;
     $('llmModel').value = cfg.llmModel;
-    renderEcho(cfg);
+    $('batchMode').value = String(cfg.batchSize > 1 ? 40 : 1);
   } catch (err) {
     $('configEcho').textContent = `配置读取失败：${err.message}`;
     $('configEcho').style.color = '#e05252';
@@ -31,7 +31,8 @@ $('save').addEventListener('click', async () => {
     $('status').style.color = '#e05252';
     return;
   }
-  await saveConfig({ llmBaseUrl, llmApiKey, llmModel });
+  const batchSize = Number($('batchMode').value);
+  await saveConfig({ llmBaseUrl, llmApiKey, llmModel, batchSize });
   $('status').textContent = '已保存';
   $('status').style.color = '#16a34a';
   renderEcho(await loadConfig());

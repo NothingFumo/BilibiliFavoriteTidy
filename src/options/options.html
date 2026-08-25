@@ -43,6 +43,18 @@
     <label>模型名（必填）
       <input type="text" id="llmModel" placeholder="provider-model-id" required />
     </label>
+    <label>分类请求方式
+      <select id="batchMode">
+        <option value="1">逐条请求（每条视频一次请求）</option>
+        <option value="40">整页批量（一页条目合并为一次请求）</option>
+      </select>
+      <div class="hint">
+        ⚠ 消耗对比：逐条请求每条视频都要重复发送完整的规则与类别清单，
+        <b>单次请求消耗 token 更多（约 4 倍）</b>，但故障只影响单条、最稳定；
+        整页批量大幅节省 token 且更快，但单次失败会影响整批
+        （会自动对半拆分重试兜底）。
+      </div>
+    </label>
     <button id="test" type="button" style="margin-top:0.75rem">测试连接</button><span id="testStatus" class="hint"></span>
     <div class="hint" id="configEcho" style="margin-top:0.6rem"></div>
   </fieldset>

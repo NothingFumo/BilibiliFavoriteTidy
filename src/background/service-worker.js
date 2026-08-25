@@ -1,7 +1,8 @@
 // Service worker: stateless message router. Every handler completes quickly;
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
-import { initRun, classifyChunk, ensureFolder, enrichOne, makeFixCategory } from './organizer.js';
+import { initRun, classifyChunk, ensureFolder, enrichOne } from './organizer.js';
+import { makeFixCategory } from './classifier.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders } from './bilibili-favorites.js';

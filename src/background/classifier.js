@@ -6,7 +6,8 @@ import { loadConfig } from '../shared/config.js';
 function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
   const folderList = existingFolders.map((f) => `- ${f.title}（现有收藏夹，优先复用）`).join('\n');
   // 字段统一中文键，与 prompt 语言一致；页面路线附加播放/弹幕/收藏时间信号
-  const item = entries.map((e) => ({
+  const items = entries.map((e, i) => ({
+    序号: i,
     标题: e.title,
     ...(e.intro ? { 简介: String(e.intro).slice(0, 200) } : {}),
     ...(e.upper?.name ? { UP主: e.upper.name } : {}),
@@ -23,7 +24,7 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
     : `- 没有合适类别时 category 填 null（条目将留在原地）`;
 
   return [
-    '你是B站收藏夹整理助手。为下列条目选择一个最合适的收藏夹类别。',
+    '你是B站收藏夹整理助手。为下列每个条目选择一个最合适的收藏夹类别。',
     '',
     '可用类别（category 字段只能取这些名字，或提出一个全新的中文类别名）：',
     folderList,
@@ -32,16 +33,17 @@ function buildPrompt(entries, existingFolders, miscFolderName, miscEnabled) {
     '- 综合分析所有信号，不要只看标题：标题关键词 + UP 主身份（同一 UP 常专注同一领域）+ 简介内容 + 视频时长（长视频多为教程/纪录片，短视频多为切片/混剪）。',
     '- category 必须与上面列出的类别名逐字一致（不要改写、缩写、加序号）。',
     '- 优先匹配语义最贴切的现有类别；确实都不适合时，才提出新的中文类别名（2-6字，概括性，不与现有重复）。',
+    '- 同一新类别可被多个条目复用。',
     '- 判断依据只用给出的元数据。',
     miscRule,
     '',
-    '只输出一个 JSON 对象，不要输出其他文字。格式：',
-    '{"category":"<类别名或null>","reason":"<一句话理由>"}',
+    '只输出一个 JSON 数组，不要输出其他文字。每项格式：',
+    '{"序号":<与输入一致>,"category":"<类别名或null>","reason":"<一句话理由>"}',
     '示例输出：',
-    '{"category":"编程","reason":"标题为前端教程"}',
+    '[{"序号":0,"category":"编程","reason":"标题为前端教程"}]',
     '',
-    '条目：',
-    JSON.stringify(item[0] ?? {}),
+    `条目列表（共 ${entries.length} 条，序号从 0 开始）：`,
+    JSON.stringify(items),
   ].join('\n');
 }
 
@@ -73,13 +75,10 @@ async function chatCompletionOnce(config, prompt) {
   return json.choices?.[0]?.message?.content ?? '';
 }
 
-// 不稳定网关的典型表现：有时回 5xx，有时直接掐断 TCP（客户端看到
-// TypeError: Failed to fetch == 连接重置/DNS/TLS 失败/服务端断连）。
-// 注意：本扩展声明了 <all_urls> host_permissions，扩展上下文 fetch 不受
-// CORS 限制，此类失败与 CORS 无关，属网络层瞬断 —— 自动重试即可恢复。
+// 不稳定网关的典型表现：有时回 5xx，有时直接掐断 TCP。
+// 扩展声明了 <all_urls> host_permissions，fetch 不受 CORS 限制，
+// 「Failed to fetch」属网络层瞬断 —— 自动重试即可恢复。
 async function chatCompletion(config, prompt) {
-  // 配置缺失时给出明确指引，而不是让空 URL 的 fetch 变成难懂的
-  // 「Failed to fetch」（fetch 相对/非法 URL 会直接抛 TypeError）
   const missing = [
     !config.llmBaseUrl && 'Base URL',
     !config.llmApiKey && 'API Key',
@@ -98,12 +97,11 @@ async function chatCompletion(config, prompt) {
       lastErr = err;
       const transient = err.retryable || err instanceof TypeError
         || err.name === 'TimeoutError' || err.name === 'AbortError';
-      if (!transient) break; // 4xx 配置类错误（401/404 等）重试无意义
+      if (!transient) break;
     }
   }
   if (lastErr instanceof TypeError) {
     const url = config.llmBaseUrl || '';
-    // 非法/空 URL 的 fetch 同样抛 TypeError——与真实网络故障区分开
     if (!/^https?:\/\//.test(url)) {
       throw new Error(`Base URL 无效（当前：${url ? `「${url}」` : '为空'}）：需以 https:// 开头的完整地址（如 https://xxx/v1）。请到「设置」修正`);
     }
@@ -115,20 +113,30 @@ async function chatCompletion(config, prompt) {
   throw lastErr;
 }
 
-// Tolerant extraction of the first JSON object, with field normalization.
-function parseVerdict(text) {
+// Tolerant extraction of the first JSON array. Returns raw objects (may be
+// partial / out of order); callers align by 序号 and fill gaps themselves.
+function parseVerdictArray(text) {
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start === -1 || end <= start) throw new Error(`LLM 响应不含 JSON 数组: ${text.slice(0, 120)}`);
+  let arr;
+  try { arr = JSON.parse(text.slice(start, end + 1)); }
+  catch { throw new Error(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(start + 120, end + 1))}`); }
+  if (!Array.isArray(arr)) throw new Error('LLM 响应顶层不是数组');
+  return arr.filter((o) => o && typeof o === 'object'
+    && o.category !== undefined && (o.序号 === undefined || Number.isInteger(Number(o.序号))));
+}
+
+// Single-entry response is one object instead of an array.
+function parseVerdictObject(text) {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start === -1 || end <= start) throw new Error(`LLM 响应不含 JSON 对象: ${text.slice(0, 120)}`);
   let obj;
   try { obj = JSON.parse(text.slice(start, end + 1)); }
-  catch { throw new Error(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(start + 120, end + 1))}`); }
+  catch { throw new Error(`LLM 响应 JSON 解析失败: ${text.slice(0, Math.min(120, end + 1 - start))}`); }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('LLM 响应顶层不是对象');
-
-  // category: null or any string (trimmed; empty string -> null)
-  const category = obj.category == null ? null
-    : (typeof obj.category === 'string' && obj.category.trim() ? obj.category.trim() : null);
-  return { category, reason: String(obj.reason ?? '') };
+  return [obj];
 }
 
 // Fuzzy-fix category names against the known folder titles: LLM 输出可能
@@ -143,7 +151,6 @@ export function makeFixCategory(existingFolders) {
     if (knownTitles.includes(cat)) return cat;
     const n = normalize(cat);
     if (byNorm.has(n)) return byNorm.get(n);
-    // substring match either direction (LLM 截断或扩展了名字)
     for (const t of knownTitles) {
       const tn = normalize(t);
       if (tn && (tn.includes(n) || n.includes(tn))) return t;
@@ -152,13 +159,57 @@ export function makeFixCategory(existingFolders) {
   };
 }
 
+function normalizeCategory(raw) {
+  return raw == null ? null
+    : (typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim() : null);
+}
+
+// One LLM request over `entries`; returns verdicts aligned to input order.
+async function classifyOnce(entries, existingFolders, cfg, onProgress) {
+  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
+  let verdicts;
+  if (entries.length === 1) {
+    // 单条：模型更稳定地回单个对象；数组也兼容
+    const text = await chatCompletion(cfg, prompt);
+    let raw;
+    try { raw = parseVerdictObject(text); }
+    catch { raw = parseVerdictArray(text); }
+    const v = raw[0] ?? {};
+    verdicts = [{ category: normalizeCategory(v), reason: String(v.reason ?? '') }];
+  } else {
+    const text = await chatCompletion(cfg, prompt);
+    const arr = parseVerdictArray(text);
+    const byIdx = new Map();
+    for (const o of arr) {
+      const idx = Number(o.序号);
+      if (Number.isInteger(idx) && idx >= 0 && idx < entries.length) {
+        byIdx.set(idx, { category: normalizeCategory(o), reason: String(o.reason ?? '') });
+      }
+    }
+    verdicts = entries.map((_, i) => byIdx.get(i) ?? { category: null, reason: '' });
+    onProgress?.(verdicts.filter((v) => v.category !== null).length, entries.length);
+  }
+  const fixCategory = makeFixCategory(existingFolders);
+  return verdicts.map((v) => ({ ...v, category: fixCategory(v.category) }));
+}
+
+// Public API: classify a chunk with automatic split-on-failure degradation.
+// 批量解析失败时对半拆分重试，直到单条——保证批量模式不会整批损失。
 export async function classifyBatch(entries, existingFolders, configOverride) {
   const cfg = configOverride ?? await loadConfig();
-  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
-  const text = await chatCompletion(cfg, prompt);
-  const fixCategory = makeFixCategory(existingFolders);
+  if (entries.length <= 1) return classifyOnce(entries, existingFolders, cfg);
 
-  // Missing/failed parse -> unclassified rather than crashing the run.
-  const { category, reason } = parseVerdict(text);
-  return entries.map((_, i) => ({ index: i, category: fixCategory(category), reason }));
+  try {
+    return await classifyOnce(entries, existingFolders, cfg);
+  } catch (err) {
+    const mid = Math.floor(entries.length / 2);
+    if (mid < 1) throw err; // 单条仍失败：上抛给面板按「分类失败」跳过
+    const left = entries.slice(0, mid);
+    const right = entries.slice(mid);
+    const [a, b] = await Promise.all([
+      classifyBatch(left, existingFolders, cfg),
+      classifyBatch(right, existingFolders, cfg),
+    ]);
+    return [...a, ...b];
+  }
 }

@@ -229,10 +229,12 @@ $('scan').addEventListener('click', async () => {
 
       logLine(`[第 ${pageNo} 页] 共 ${list.items.length} 条`, 'log-info');
 
-      // 批量模式：整页未缓存的活条目一次 LLM 请求分类完（B站一页 40 条）。
+      // 批量模式：本页全部未缓存的活条目合并分类（条数以实际页面为准，
+      // 不假设固定值——B站每页数量随设置与内容变化）。
       // 判定写入 verdictByKey，下方逐条循环只做移动。
       const batchSize = Math.max(1, Number(init.cfg?.batchSize) || 1);
       const verdictByKey = new Map();
+      const processed = new Set();
       if (batchSize > 1) {
         await gate();
         // 缓存命中与失效条目不需要 LLM，先分流
@@ -255,18 +257,33 @@ $('scan').addEventListener('click', async () => {
           const slice = needLlm.slice(i, i + batchSize);
           setStatus(`第${pageNo}页 批量分类：${slice.length} 条（${Math.floor(i / batchSize) + 1}/${Math.ceil(needLlm.length / batchSize)} 批）`);
           logLine(`[第${pageNo}页] 批量分类 ${slice.length} 条`, 'log-info');
-          // enrich 并行补全元数据（读限速 400ms 由 SW 侧 pace 排队）
-          const enrichedSlice = await Promise.all(slice.map((it) =>
+          // enrich 并行补全元数据（读限速 400ms 由 SW 侧 pace 排队）。
+          // 失败的条目整批重试一轮：分区/简介/标签必须拿全才送 LLM，
+          // 避免残缺数据悄悄降低分类质量。
+          const fallbackEntry = (it) => ({
+            title: it.title, intro: '', upper: { name: it.up ?? '' }, duration: null, bvid: it.bvid, id: -1, folderId: -1,
+          });
+          let enrichedSlice = await Promise.all(slice.map((it) =>
             chrome.runtime.sendMessage({
               type: 'enrichEntry',
               entry: { title: it.title, bvid: it.bvid, intro: '', upper: { name: it.up ?? '' }, duration: null },
               cookies: init.cookies,
-            }).then((en) => en.ok ? en.entry : {
-              title: it.title, intro: '', upper: { name: it.up ?? '' }, duration: null, bvid: it.bvid, id: -1, folderId: -1,
-            }).catch(() => ({
-              title: it.title, intro: '', upper: { name: it.up ?? '' }, duration: null, bvid: it.bvid, id: -1, folderId: -1,
-            }))
+            }).then((en) => en.ok ? en.entry : fallbackEntry(it)).catch(() => fallbackEntry(it))
           ));
+          const incomplete = enrichedSlice.filter((e) =>
+            !e.tname || !e.intro || !Array.isArray(e.tags) || e.tags.length === 0);
+          if (incomplete.length) {
+            logLine(`⏳ ${incomplete.length} 条元数据不全，等待 2 秒后重试`, 'log-info');
+            await sleep(2000);
+            await Promise.all(incomplete.map((e) =>
+              chrome.runtime.sendMessage({
+                type: 'enrichEntry',
+                entry: { title: e.title, bvid: e.bvid, intro: '', upper: { name: e.upper?.name ?? '' }, duration: null },
+                cookies: init.cookies,
+              }).then((en) => { if (en.ok) Object.assign(e, en.entry); })
+                .catch(() => {})
+            ));
+          }
           const cResp = await chrome.runtime.sendMessage({
             type: 'classifyOneBatch',
             entries: enrichedSlice,
