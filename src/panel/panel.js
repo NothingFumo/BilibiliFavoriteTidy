@@ -260,6 +260,8 @@ $('scan').addEventListener('click', async () => {
     const init = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
     const existing = init?.ok ? init.existing : [];
     const folderByTitle = init?.ok ? init.folderByTitle : {};
+    const folderCounts = init?.ok ? init.folderCounts : {}; // 夹名 -> 条目数，用于 1000 上限判断
+    const FOLDER_LIMIT = 1000;
 
     // ── 一页一页处理：分类→移动本页全部条目，再翻下一页 ──
     let pageNo = 0;
@@ -574,6 +576,7 @@ $('scan').addEventListener('click', async () => {
           results.push({ entry: { title: entry.title }, toFolderTitle: v.category, ok: true });
           okCount++;
           adjustCounts(ids[0] ?? 0, -1, v.category, +1);
+          if (folderCounts[v.category] != null) folderCounts[v.category]++;
         }
         doneCount++;
         updateProgress();
