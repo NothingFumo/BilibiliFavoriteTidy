@@ -238,7 +238,7 @@ $('scan').addEventListener('click', async () => {
         const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: entry.bvid });
         let v;
         if (cv.ok && cv.hit) {
-          v = { category: cv.hit.category, confidence: cv.hit.confidence, reason: `${cv.hit.reason}（缓存）` };
+          v = { category: cv.hit.category, reason: `${cv.hit.reason}（缓存）` };
           logLine(`[第${pageNo}页] 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
         } else if (entry.dead) {
           // 失效视频：元数据全被 B 站抹掉，分类无意义——直接移入固定「失效」夹

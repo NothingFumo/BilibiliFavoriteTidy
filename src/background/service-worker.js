@@ -6,10 +6,6 @@ import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders } from './bilibili-favorites.js';
 
-chrome.runtime.onInstalled.addListener(() => {
-  loadConfig().catch(() => {});
-});
-
 // Toolbar icon click opens the side panel directly.
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })

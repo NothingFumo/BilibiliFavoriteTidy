@@ -1,4 +1,4 @@
-// Verdict cache: bvid -> {category, confidence, reason, cachedAt}.
+// Verdict cache: bvid -> {category, reason, cachedAt}.
 // Skips LLM calls for entries already classified; invalidated on manual refresh.
 
 const CACHE_KEY = 'verdictCache';
@@ -17,7 +17,6 @@ export async function saveVerdicts(entries, verdicts) {
     if (!v || !e.bvid) return;
     cache[e.bvid] = {
       category: v.category,
-      confidence: v.confidence,
       reason: v.reason ?? '',
       cachedAt: now,
     };
