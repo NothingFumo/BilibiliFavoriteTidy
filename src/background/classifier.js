@@ -171,8 +171,9 @@ function normalizeCategory(raw) {
 }
 
 // One LLM request over `entries`; returns verdicts aligned to input order.
-async function classifyOnce(entries, existingFolders, cfg, onProgress) {
-  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
+async function classifyOnce(entries, existingFolders, cfg, onProgress, customPrompt) {
+  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled) +
+    (customPrompt ? '\n\n用户补充规则（优先级最高，与上方规则冲突时以本节为准）：\n' + customPrompt : '');
   let verdicts;
   if (entries.length === 1) {
     // 单条：模型更稳定地回单个对象；数组也兼容
@@ -200,21 +201,20 @@ async function classifyOnce(entries, existingFolders, cfg, onProgress) {
 }
 
 // Public API: classify a chunk with automatic split-on-failure degradation.
-// 批量解析失败时对半拆分重试，直到单条——保证批量模式不会整批损失。
-export async function classifyBatch(entries, existingFolders, configOverride) {
+export async function classifyBatch(entries, existingFolders, configOverride, customPrompt) {
   const cfg = configOverride ?? await loadConfig();
-  if (entries.length <= 1) return classifyOnce(entries, existingFolders, cfg);
+  if (entries.length <= 1) return classifyOnce(entries, existingFolders, cfg, null, customPrompt);
 
   try {
-    return await classifyOnce(entries, existingFolders, cfg);
+    return await classifyOnce(entries, existingFolders, cfg, null, customPrompt);
   } catch (err) {
     const mid = Math.floor(entries.length / 2);
     if (mid < 1) throw err; // 单条仍失败：上抛给面板按「分类失败」跳过
     const left = entries.slice(0, mid);
     const right = entries.slice(mid);
     const [a, b] = await Promise.all([
-      classifyBatch(left, existingFolders, cfg),
-      classifyBatch(right, existingFolders, cfg),
+      classifyBatch(left, existingFolders, cfg, customPrompt),
+      classifyBatch(right, existingFolders, cfg, customPrompt),
     ]);
     return [...a, ...b];
   }

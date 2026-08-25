@@ -74,6 +74,28 @@
     .log-fail { color: #e05252; }
     .log-info { color: var(--muted); }
 
+    /* 底部提示词栏：仿 AI 对话输入框（圆角卡片+底部操作行） */
+    #prompt-bar {
+      flex-shrink: 0; margin: 8px 12px;
+      border: 1px solid var(--border); border-radius: 12px;
+      background: color-mix(in srgb, Canvas 96%, CanvasText);
+      padding: 8px 10px 6px;
+    }
+    #prompt-bar:focus-within { border-color: var(--accent); }
+    #custom-prompt {
+      width: 100%; box-sizing: border-box; resize: none;
+      min-height: 40px; max-height: 120px;
+      padding: 2px 4px; font-size: 12.5px; font-family: inherit;
+      border: none; outline: none; background: transparent; color: inherit;
+    }
+    #custom-prompt::placeholder { color: var(--muted); }
+    .prompt-bar__actions {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 4px;
+    }
+    .prompt-bar__hint { font-size: 11px; color: var(--muted); }
+    .prompt-bar__save { padding: 4px 14px; font-size: 12px; border-radius: 999px; }
+
     /* 计划卡片流 */
     .card {
       border: 1px solid var(--border); border-radius: 8px;
@@ -120,6 +142,7 @@
     }
     header button, .report-bar { flex-shrink: 0; }
     #back { display: inline-flex; }
+
   </style>
 </head>
 <body>
@@ -141,13 +164,21 @@
       <button id="back" class="ghost">← 返回</button>
     </div>
   </section>
-
   <div id="status"></div>
 
   <!-- 详细日志：常驻显示 -->
   <div id="log-wrap">
     <div class="log-head">详细日志 <button id="log-clear" class="ghost">清空</button></div>
     <div id="log"><div class="log-line log-info">等待操作…</div></div>
+  </div>
+
+  <!-- 底部：仿 AI 对话输入框的自定义提示词栏 -->
+  <div id="prompt-bar">
+    <textarea id="custom-prompt" rows="2" placeholder="自定义分类提示词（追加到 LLM 规则末尾，例：优先按 UP 主归类；语录体归「抽象」）"></textarea>
+    <div class="prompt-bar__actions">
+      <span class="prompt-bar__hint">保存后下一轮整理生效</span>
+      <button id="custom-prompt-save" class="primary prompt-bar__save">保存提示词</button>
+    </div>
   </div>
 
   <footer>

@@ -113,6 +113,19 @@ function showView(name) {
 // 报告页「← 返回」：回到源夹选择视图，恢复「开始整理」按钮
 $('back').addEventListener('click', () => showView('select'));
 
+// 自定义提示词：追加到 LLM 分类规则末尾，storage 持久化
+$('custom-prompt-save').addEventListener('click', async () => {
+  const text = $('custom-prompt').value.trim();
+  await chrome.storage.local.set({ customPrompt: text });
+  logLine(text ? '✓ 自定义提示词已保存' : '✓ 自定义提示词已清空', 'log-ok');
+});
+(async () => {
+  try {
+    const { customPrompt } = await chrome.storage.local.get('customPrompt');
+    if (customPrompt) $('custom-prompt').value = customPrompt;
+  } catch { /* 首次无值 */ }
+})();
+
 
 // 详细日志：逐条追加，自动滚底。
 function logLine(text, cls = 'log-info') {
@@ -137,10 +150,22 @@ async function findFavlistTab() {
   } catch { /* not injected — fall through to inject */ }
 
   // inject then re-probe
-  try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content/favpage.js'] });
-  } catch (err) {
-    return { error: `无法向收藏页注入脚本：${err.message}` };
+  // 「Frame with ID 0 was removed」是页面正在导航/刷新时的瞬态错误，
+  // 等 1.5s 重试一次即可；仍失败才报错
+  let lastInjectErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await sleep(1500);
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content/favpage.js'] });
+      lastInjectErr = null;
+      break;
+    } catch (err) {
+      lastInjectErr = err;
+      if (!/Frame with ID .* was removed|The tab was closed|cannot be scripted/.test(err.message)) break;
+    }
+  }
+  if (lastInjectErr) {
+    return { error: `无法向收藏页注入脚本：${lastInjectErr.message}。若反复出现请刷新收藏页后重试` };
   }
   try {
     const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
@@ -169,6 +194,7 @@ $('scan').addEventListener('click', async () => {
   state.stop = false;
   state.running = true;
   state.pausedMs = 0; // 暂停累计时长，gate 里累加；必须初始化否则计时 NaN
+  state.customPrompt = $('custom-prompt').value.trim(); // 输入框实时值即本轮提示词
   const runStart = Date.now();
   let doneCount = 0; // 已处理条目（含失败/留原地），驱动进度行
   $('pause').hidden = false;
@@ -288,6 +314,7 @@ $('scan').addEventListener('click', async () => {
             type: 'classifyOneBatch',
             entries: enrichedSlice,
             existingFolders: existing,
+            customPrompt: state.customPrompt,
           });
           if (cResp.ok) {
             slice.forEach((it, j) => verdictByKey.set(keyOf(it), cResp.verdicts[j]));
@@ -349,6 +376,7 @@ $('scan').addEventListener('click', async () => {
               folderId: -1,
             }],
             existingFolders: existing,
+            customPrompt: state.customPrompt,
           });
           if (!cResp.ok) {
             logLine(`✗ 分类失败：${cResp.error}（跳过）`, 'log-fail');

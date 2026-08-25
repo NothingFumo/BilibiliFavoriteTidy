@@ -95,9 +95,9 @@ export async function enrichOne(msg) {
   return enrichEntry(msg.entry, msg.cookies);
 }
 // Classify one small chunk; returns verdicts aligned to the given entries.
-export async function classifyChunk(entries, existingFolders, cfgOverride) {
+export async function classifyChunk(entries, existingFolders, cfgOverride, customPrompt) {
   const cfg = cfgOverride ?? await loadConfig();
-  const verdicts = await classifyBatch(entries, existingFolders, cfg);
+  const verdicts = await classifyBatch(entries, existingFolders, cfg, customPrompt);
   await saveVerdicts(entries, verdicts);
   return verdicts;
 }

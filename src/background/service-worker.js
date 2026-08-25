@@ -21,7 +21,7 @@ const handlers = {
     return { ok: true, cookies, mid, folders: await listOwnFolders(cookies, mid) };
   },
   fetchEntries: (msg) => initRun(msg.sourceFolderIds, { skipEntries: Boolean(msg.skipEntries) }).then((ctx) => ({ ok: true, ...ctx })),
-  classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders).then((verdicts) => ({ ok: true, verdicts })),
+  classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders, null, msg.customPrompt).then((verdicts) => ({ ok: true, verdicts })),
   createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
   enrichEntry: (msg) => enrichOne(msg).then((entry) => ({ ok: true, entry })),
   cachedVerdict: async (msg) => {
