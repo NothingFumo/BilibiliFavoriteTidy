@@ -70,6 +70,11 @@ function refreshButtons() {
   $('scan').disabled = !selectedIds().length;
 }
 
+// 识别建夹上限错误（UI 建夹失败文案或接口错误均可能包含）
+function isLimitError(text) {
+  return /上限|最多.*收藏夹|无法创建更多|收藏夹数量已达/.test(String(text ?? ''));
+}
+
 
 // 暂停/继续 + 中止：面板侧闸门，不中断流水线状态
 $('pause').addEventListener('click', () => {
@@ -421,16 +426,23 @@ $('scan').addEventListener('click', async () => {
         logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
         if (!v.category) { skipCount++; doneCount++; updateProgress(); continue; } // 无类别留原地
 
-        // 目标夹不存在则建：优先页面 UI（无风控），失败回退接口
+        // 目标夹不存在则建：纯页面 UI 路线（接口建夹易触发风控，已弃用）
         if (!folderByTitle[v.category] && !created[v.category]) {
           setStatus(`第${pageNo}页 新建收藏夹「${v.category}」`);
           let cr = null;
 
-          // 路线1：页面 UI 建夹
-          try {
-            cr = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_CREATE_FOLDER', title: v.category });
+          // 页面 UI 建夹；撞自建夹个数上限时改用「类别名·N」序号后缀重试
+          state.folderSeq = state.folderSeq || {};
+          let seq = 0;
+          for (;;) {
+            const attemptTitle = seq === 0 ? v.category : `${v.category}·${seq}`;
+            try {
+              cr = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_CREATE_FOLDER', title: attemptTitle });
+            } catch (err) {
+              cr = { ok: false, error: String(err.message ?? err) };
+            }
             if (cr.ok) {
-              logLine(`[建夹·UI] 「${v.category}」成功，等待页面回到源夹…`, 'log-ok');
+              logLine(`[建夹·UI] 「${attemptTitle}」成功，等待页面回到源夹…`, 'log-ok');
               // uiCreateFolder 会 location.assign 回源夹 → 整页重载。
               // 等待 content script 重新注入（最多 ~15s）。
               await sleep(2500);
@@ -443,33 +455,81 @@ $('scan').addEventListener('click', async () => {
               }
               // 刷新夹映射（UI 建夹拿不到 mlid）
               const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
-              if (ref?.ok && ref.folderByTitle[v.category]) {
+              if (ref?.ok && ref.folderByTitle[attemptTitle]) {
                 Object.assign(folderByTitle, ref.folderByTitle);
-                created[v.category] = folderByTitle[v.category];
+                Object.assign(folderCounts, ref.folderCounts ?? {});
+                created[attemptTitle] = folderByTitle[attemptTitle];
+                if (seq > 0) v.category = attemptTitle; // 序号夹：后续移动指向新名
                 logLine(`[页面] 源夹已恢复`, 'log-info');
-              } else {
-                // 页面没恢复成功：视为 UI 路线失败，让接口路线接管
-                cr = { ok: false, error: '建夹后页面未能恢复到源夹' };
+                break;
               }
+              // 映射刷新失败：可能夹没建成。上限错误时递增序号重试，否则放弃
+              logLine(`[建夹·UI] 「${attemptTitle}」映射未确认`, 'log-info');
+            } else if (isLimitError(cr.error)) {
+              seq += 1;
+              logLine(`⏳ 自建收藏夹达上限，改用序号「${v.category}·${seq}」重试…`, 'log-fail');
+              continue;
             } else {
-              logLine(`[建夹·UI] 失败：${cr.error}，改用接口…`, 'log-info');
+              logLine(`✗ [建夹·UI] 失败：${cr.error}`, 'log-fail');
+              break;
             }
-          } catch { /* 页面不在/未注入，走接口 */ }
-
-          // 路线2：接口建夹 + 412 冷却重试
-          if (!cr?.ok) {
-            for (let attempt = 1; attempt <= 3; attempt++) {
-              cr = await chrome.runtime.sendMessage({ type: 'createFolderIfMissing', title: v.category, cookies: init.cookies });
-              if (cr.ok) break;
-              if (!/412/.test(cr.error) || attempt === 3) break;
-              logLine(`⏳ 建夹风控，冷却 15 秒（${attempt}/3）`, 'log-info');
-              await new Promise((r) => setTimeout(r, 15000));
-            }
-            if (!cr.ok) { logLine(`✗ 建夹失败「${v.category}」：${cr.error}`, 'log-fail'); continue; }
-            created[v.category] = cr.id;
-            logLine(`[建夹·接口] 「${v.category}」成功`, 'log-ok');
           }
-          folderByTitle[v.category] = folderByTitle[v.category] ?? cr.id;
+          if (cr?.ok && folderByTitle[v.category]) {
+            created[v.category] = folderByTitle[v.category];
+          } else if (!cr?.ok) {
+            continue; // 建夹彻底失败：跳过该条目
+          }
+        }
+
+        // ── 目标夹容量检查：夹内条目达 1000 上限则切换到序号夹 ──
+        // B站单个收藏夹最多 1000 条；满夹移动会失败。
+        // 查找「类别名·N」序号夹：未满的优先复用，全满则新建下一个序号。
+        if (folderCounts[v.category] != null && folderCounts[v.category] >= FOLDER_LIMIT) {
+          state.folderSeq = state.folderSeq || {};
+          let seq = (state.folderSeq[v.category] ?? 0) + 1;
+          let switched = false;
+          for (;;) {
+            const seqTitle = `${v.category}·${seq}`;
+            // 已有序号夹且未满 → 直接复用
+            if (folderByTitle[seqTitle] && (folderCounts[seqTitle] ?? 0) < FOLDER_LIMIT) {
+              v.category = seqTitle;
+              switched = true;
+              logLine(`↪ 「${v.category.replace(/·\d+$/, '')}」已满，改用未满序号夹「${seqTitle}」`, 'log-info');
+              break;
+            }
+            // 无此序号夹 → 页面 UI 创建（纯 UI，不走接口——接口建夹易触发风控）
+            logLine(`[建夹·UI] 尝试创建序号夹「${seqTitle}」…`, 'log-info');
+            try {
+              const uiCr = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_CREATE_FOLDER', title: seqTitle });
+              if (uiCr.ok) {
+                await sleep(2500);
+                for (let w = 1; w <= 10; w++) {
+                  try {
+                    const pong = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_PING' });
+                    if (pong?.ok) break;
+                  } catch { /* 尚未注入完成 */ }
+                  await sleep(1200);
+                }
+                const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+                if (ref?.ok && ref.folderByTitle[seqTitle]) {
+                  created[seqTitle] = ref.folderByTitle[seqTitle];
+                  folderByTitle[seqTitle] = ref.folderByTitle[seqTitle];
+                  folderCounts[seqTitle] = 0;
+                  v.category = seqTitle;
+                  switched = true;
+                  logLine(`✓ [建夹·UI] 序号夹「${seqTitle}」创建成功`, 'log-ok');
+                } else {
+                  logLine(`✗ [建夹·UI] 已创建但刷新映射失败「${seqTitle}」`, 'log-fail');
+                }
+              } else {
+                logLine(`✗ [建夹·UI] 失败：${uiCr.error}`, 'log-fail');
+              }
+            } catch (err) {
+              logLine(`✗ [建夹·UI] 异常：${err.message ?? err}`, 'log-fail');
+            }
+            break; // 无论成败都不再重试其他路线（纯 UI 策略）
+          }
+          if (!switched) { skipCount++; doneCount++; updateProgress(); continue; }
         }
 
         setStatus(`第${pageNo}页 移动：${entry.title} → ${v.category}`);
