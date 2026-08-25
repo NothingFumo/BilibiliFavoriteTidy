@@ -125,6 +125,48 @@
   }
 
   function hasMorePages() { return Boolean(nextButton()); }
+
+  // ── SPA 侧栏跳转：模拟点击侧栏收藏夹项切换（不整页刷新）──
+  // 侧栏项 DOM 不带 fid，按夹名匹配点击目标；点击后校验 URL 已切换
+  // 切换排序 Tab（最近收藏/最多播放/最近投稿）
+  async function switchSort(label) {
+    const tab = sortTabs().find((el) => el.textContent.trim() === label);
+    if (!tab) throw new Error(`未找到排序选项「${label}」`);
+    if (tab.classList.contains('radio-filter__item--active')) return false;
+    tab.click();
+    const switched = await waitFor(() => activeSort() === label, 8000);
+    if (!switched) throw new Error(`未能切换到排序「${label}」`);
+    await waitFor(() => getItemCards().length > 0, 8000);
+    await sleep(300);
+    return true;
+  }
+
+  async function gotoFolderByTitle(title) {
+    const items = [...document.querySelectorAll('.fav-sidebar-item')]
+      .filter((el) => el.offsetParent !== null);
+    const target = items.find((el) => el.getAttribute('title') === title)
+      ?? items.find((el) => el.getAttribute('title')?.includes(title));
+    if (!target) throw new Error(`侧栏未找到收藏夹「${title}」`);
+    const before = location.href;
+    target.querySelector('.vui_sidebar-item')?.click() ?? target.click();
+    const switched = await waitFor(() => location.href !== before && /fid=\d+/.test(location.href), 8000);
+    if (!switched) throw new Error(`点击「${title}」后未发生跳转`);
+    await waitFor(() => getItemCards().length > 0, 8000);
+    await sleep(500);
+    // 「最近收藏」可能为空（该排序下无数据），自动降级到有数据的排序：
+    // 优先「最多播放」，其次「最近投稿」
+    if (getItemCards().length === 0) {
+      for (const fallback of ['最多播放', '最近投稿']) {
+        try {
+          if (await switchSort(fallback) || getItemCards().length > 0) {
+            if (getItemCards().length > 0) { await sleep(300); return { url: location.href, sort: fallback }; }
+          }
+        } catch { /* 下一个 fallback */ }
+      }
+      // 三个排序都空 → 真空夹，正常返回
+    }
+    return { url: location.href, sort: activeSort() };
+  }
   // ── UI 建夹：点侧栏「新建收藏夹」→ 填名 → 确定 ──
   // 建夹后 B 站 SPA 会跳转到新夹页面，源夹条目从 DOM 消失——
   const RESTORE_KEY = 'bft-favlist-restore';
@@ -249,6 +291,14 @@
         if (msg.type === 'FAV_LIST_CURRENT') {
           // 建夹导航回源夹后，先恢复原排序 Tab 与页码，再让面板继续处理
           await restorePendingState();
+          // 「最近收藏」等排序视图可能为空（数据在其他排序下）：
+          // 自动降级到有数据的排序，避免面板读到空页误判为整理完成
+          if (getItemCards().length === 0) {
+            for (const fallback of ['最多播放', '最近投稿']) {
+              try { await switchSort(fallback); if (getItemCards().length > 0) break; }
+              catch { /* 下一个 fallback */ }
+            }
+          }
           // 首次调用记录源夹页面 URL，供建夹后跳回
           if (!sourceUrl && getItemCards().length > 0) sourceUrl = location.href;
           sendResponse({ ok: true, items: listCurrentPage(), hasMore: hasMorePages() });
@@ -257,6 +307,12 @@
 
         if (msg.type === 'FAV_NEXT_PAGE') {
           sendResponse({ ok: await gotoNextPage(), hasMore: hasMorePages() });
+          return;
+        }
+
+        if (msg.type === 'FAV_GOTO_FOLDER') {
+          const r = await gotoFolderByTitle(msg.title);
+          sendResponse({ ok: true, ...r });
           return;
         }
 

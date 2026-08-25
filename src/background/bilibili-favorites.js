@@ -43,6 +43,15 @@ export async function createFolder(title, privacy, cookies) {
   }));
 }
 
+// 自建收藏夹数量上限（B站硬限制，普通账号 1000 个）。
+// 达到上限时 folder/add 返回带特定文案的错误；识别并打上 folderLimit
+// 标志供面板停止建夹、把后续条目留在原地。
+export function isFolderLimitError(err) {
+  if (!err) return false;
+  if (err.folderLimit) return true;
+  return /上限|最多.*收藏夹|无法创建更多|收藏夹数量已达/.test(String(err.message ?? ''));
+}
+
 const RES_TYPE_VIDEO = 2; // 视频稿件
 
 function resourceParam(items) {

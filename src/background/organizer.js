@@ -3,7 +3,7 @@
 // holds long work (MV3 kills idle SWs ~30s -> message channel would close).
 import { getBilibiliCookies, isLoggedIn } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
-import { listOwnFolders, listFolderContents, createFolder } from './bilibili-favorites.js';
+import { listOwnFolders, listFolderContents, createFolder, isFolderLimitError } from './bilibili-favorites.js';
 import { call } from './bilibili-api.js';
 import { loadConfig } from '../shared/config.js';
 import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
@@ -25,6 +25,7 @@ export async function initRun(sourceFolderIds, { skipEntries = false } = {}) {
       mid: mid0,
       existing: folders,
       folderByTitle: Object.fromEntries(folders.map((f) => [f.title, f.id])),
+      folderCounts: Object.fromEntries(folders.map((f) => [f.title, f.media_count ?? 0])),
       entries: [],
       cfg: cfg0,
     };
@@ -59,6 +60,7 @@ export async function initRun(sourceFolderIds, { skipEntries = false } = {}) {
     mid,
     existing: folders.filter((f) => !sourceIds.has(f.id)),
     folderByTitle: Object.fromEntries(folders.map((f) => [f.title, f.id])),
+    folderCounts: Object.fromEntries(folders.map((f) => [f.title, f.media_count ?? 0])),
     entries,
   };
 }
@@ -105,6 +107,11 @@ export async function classifyChunk(entries, existingFolders, cfgOverride, custo
 
 // Create one missing folder; returns its mlid.
 export async function ensureFolder(title, cookies) {
-  const folder = await createFolder(title, 1, cookies); // private
-  return folder.id;
+  try {
+    const folder = await createFolder(title, 1, cookies); // private
+    return folder.id;
+  } catch (err) {
+    if (isFolderLimitError(err)) { err.folderLimit = true; }
+    throw err;
+  }
 }
