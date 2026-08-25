@@ -7,7 +7,7 @@ import { listOwnFolders, listFolderContents, createFolder } from './bilibili-fav
 import { call } from './bilibili-api.js';
 import { loadConfig } from '../shared/config.js';
 import { loadVerdictCache, saveVerdicts } from '../shared/verdict-cache.js';
-import { classifyBatch } from './classifier.js';
+import { classifyBatch, makeFixCategory } from './classifier.js';
 
 const API = 'https://api.bilibili.com';
 

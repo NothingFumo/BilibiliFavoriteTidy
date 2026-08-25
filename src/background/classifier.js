@@ -131,18 +131,14 @@ function parseVerdict(text) {
   return { category, reason: String(obj.reason ?? '') };
 }
 
-// Classify one batch; returns verdicts aligned to input order.
-export async function classifyBatch(entries, existingFolders, configOverride) {
-  const cfg = configOverride ?? await loadConfig();
-  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
-  const text = await chatCompletion(cfg, prompt);
-
-  // Fuzzy-fix category names against the known folder titles: LLM 输出可能
-  // 带序号/空格/轻微改写；无法对上任何现有夹时才视为新类别。
+// Fuzzy-fix category names against the known folder titles: LLM 输出可能
+// 带序号/空格/轻微改写；无法对上任何现有夹时才视为新类别。
+// 导出供缓存命中路径复用——收藏夹改名后旧缓存里的类别名也能被校正。
+export function makeFixCategory(existingFolders) {
   const knownTitles = existingFolders.map((f) => f.title);
   const normalize = (s) => String(s).replace(/^[\d.、\s-]+/, '').replace(/[「」\[\]【】]/g, '').trim();
   const byNorm = new Map(knownTitles.map((t) => [normalize(t), t]));
-  const fixCategory = (cat) => {
+  return (cat) => {
     if (!cat) return cat;
     if (knownTitles.includes(cat)) return cat;
     const n = normalize(cat);
@@ -154,6 +150,13 @@ export async function classifyBatch(entries, existingFolders, configOverride) {
     }
     return cat; // genuinely new
   };
+}
+
+export async function classifyBatch(entries, existingFolders, configOverride) {
+  const cfg = configOverride ?? await loadConfig();
+  const prompt = buildPrompt(entries, existingFolders, cfg.miscFolderName, cfg.miscFolderEnabled);
+  const text = await chatCompletion(cfg, prompt);
+  const fixCategory = makeFixCategory(existingFolders);
 
   // Missing/failed parse -> unclassified rather than crashing the run.
   const { category, reason } = parseVerdict(text);

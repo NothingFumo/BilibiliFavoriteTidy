@@ -1,7 +1,7 @@
 // Service worker: stateless message router. Every handler completes quickly;
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
-import { initRun, classifyChunk, ensureFolder, enrichOne } from './organizer.js';
+import { initRun, classifyChunk, ensureFolder, enrichOne, makeFixCategory } from './organizer.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
 import { listOwnFolders } from './bilibili-favorites.js';
@@ -26,7 +26,11 @@ const handlers = {
   cachedVerdict: async (msg) => {
     const cache = await loadVerdictCache();
     const hit = msg.bvid ? cache[msg.bvid] : undefined;
-    return hit ? { ok: true, hit } : { ok: true, hit: null };
+    if (!hit) return { ok: true, hit: null };
+    // 收藏夹可能改名：缓存里的类别名过一遍与实时路径相同的归一化校正
+    const fix = makeFixCategory(msg.existingFolders ?? []);
+    const category = msg.existingFolders ? fix(hit.category) : hit.category;
+    return { ok: true, hit: { ...hit, category } };
   },
 };
 

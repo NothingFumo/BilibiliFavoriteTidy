@@ -217,14 +217,71 @@ $('scan').addEventListener('click', async () => {
 
     for (;;) {
       pageNo += 1;
+      // 每页开始刷新收藏夹清单：本轮新建的夹也要进 LLM 的「可用类别」，
+      // 否则后续条目会重复提出已存在的类别名
+      const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+      if (ref?.ok) {
+        existing.length = 0;
+        existing.push(...ref.existing);
+        Object.assign(folderByTitle, ref.folderByTitle);
+      }
       const list = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
-      if (!list.ok) throw new Error(list.error);
-      if (!list.items.length) break; // 空页=到底
 
       logLine(`[第 ${pageNo} 页] 共 ${list.items.length} 条`, 'log-info');
 
-      // 处理本页：移动成功后 SPA 前移补位；跳过的条目标记已处理。
-      const processed = new Set();
+      // 批量模式：整页未缓存的活条目一次 LLM 请求分类完（B站一页 40 条）。
+      // 判定写入 verdictByKey，下方逐条循环只做移动。
+      const batchSize = Math.max(1, Number(init.cfg?.batchSize) || 1);
+      const verdictByKey = new Map();
+      if (batchSize > 1) {
+        await gate();
+        // 缓存命中与失效条目不需要 LLM，先分流
+        const needLlm = [];
+        for (const it of list.items) {
+          processed.add(keyOf(it));
+          const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: it.bvid, existingFolders: existing });
+          if (cv.ok && cv.hit) {
+            verdictByKey.set(keyOf(it), { category: cv.hit.category, reason: `${cv.hit.reason}（缓存）` });
+            logLine(`[第${pageNo}页] 判定：${cv.hit.category ?? '留原地'}（缓存）`, 'log-info');
+          } else if (it.dead) {
+            verdictByKey.set(keyOf(it), { category: '失效', reason: '失效视频直移' });
+            logLine(`[第${pageNo}页] 失效视频 → 「失效」`, 'log-info');
+          } else {
+            needLlm.push(it);
+          }
+        }
+        for (let i = 0; i < needLlm.length; i += batchSize) {
+          await gate();
+          const slice = needLlm.slice(i, i + batchSize);
+          setStatus(`第${pageNo}页 批量分类：${slice.length} 条（${Math.floor(i / batchSize) + 1}/${Math.ceil(needLlm.length / batchSize)} 批）`);
+          logLine(`[第${pageNo}页] 批量分类 ${slice.length} 条`, 'log-info');
+          // enrich 并行补全元数据（读限速 400ms 由 SW 侧 pace 排队）
+          const enrichedSlice = await Promise.all(slice.map((it) =>
+            chrome.runtime.sendMessage({
+              type: 'enrichEntry',
+              entry: { title: it.title, bvid: it.bvid, intro: '', upper: { name: it.up ?? '' }, duration: null },
+              cookies: init.cookies,
+            }).then((en) => en.ok ? en.entry : {
+              title: it.title, intro: '', upper: { name: it.up ?? '' }, duration: null, bvid: it.bvid, id: -1, folderId: -1,
+            }).catch(() => ({
+              title: it.title, intro: '', upper: { name: it.up ?? '' }, duration: null, bvid: it.bvid, id: -1, folderId: -1,
+            }))
+          ));
+          const cResp = await chrome.runtime.sendMessage({
+            type: 'classifyOneBatch',
+            entries: enrichedSlice,
+            existingFolders: existing,
+          });
+          if (cResp.ok) {
+            slice.forEach((it, j) => verdictByKey.set(keyOf(it), cResp.verdicts[j]));
+          } else {
+            // 拆分降级已在 classifier 内部做过；到这里说明单条也失败
+            slice.forEach((it) => verdictByKey.set(keyOf(it), { category: null, reason: `分类失败：${cResp.error}` }));
+          }
+        }
+      }
+
+      // 逐条循环：批量模式下只做移动；单条模式走完整 enrich→LLM→移动
       for (;;) {
         const cur = await chrome.tabs.sendMessage(tab.id, { type: 'FAV_LIST_CURRENT' });
         if (!cur.ok) throw new Error(cur.error);
@@ -234,9 +291,14 @@ $('scan').addEventListener('click', async () => {
 
         processed.add(keyOf(entry));
 
-        // 快路径：缓存命中直接出判定（省 enrich + LLM 共约 3.5s）
-        const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: entry.bvid });
         let v;
+        if (batchSize > 1) {
+          v = verdictByKey.get(keyOf(entry)) ?? { category: null, reason: '批量判定缺失' };
+          logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
+          if (!v.category) { skipCount++; doneCount++; updateProgress(); continue; }
+        } else {
+        // 快路径：缓存命中直接出判定（省 enrich + LLM 共约 3.5s）
+        const cv = await chrome.runtime.sendMessage({ type: 'cachedVerdict', bvid: entry.bvid, existingFolders: existing });
         if (cv.ok && cv.hit) {
           v = { category: cv.hit.category, reason: `${cv.hit.reason}（缓存）` };
           logLine(`[第${pageNo}页] 判定：${v.category ?? '留原地'}（缓存）`, 'log-info');
@@ -277,6 +339,7 @@ $('scan').addEventListener('click', async () => {
             continue;
           }
           v = cResp.verdicts[0];
+        }
         }
         logLine(`判定：${v.category ?? '留原地'} — ${v.reason ?? ''}`, 'log-info');
         if (!v.category) { skipCount++; doneCount++; updateProgress(); continue; } // 无类别留原地
