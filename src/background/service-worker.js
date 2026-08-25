@@ -1,7 +1,7 @@
 // Service worker: stateless message router. Every handler completes quickly;
 // long-running loops live in the side panel so MV3 never kills us mid-work.
 
-import { initRun, classifyChunk, ensureFolder, enrichOne } from './organizer.js';
+import { initRun, classifyChunk, enrichOne } from './organizer.js';
 import { makeFixCategory } from './classifier.js';
 import { getBilibiliCookies } from './bilibili-cookies.js';
 import { getMyMid } from './bilibili-user.js';
@@ -20,9 +20,8 @@ const handlers = {
     const mid = await getMyMid(cookies);
     return { ok: true, cookies, mid, folders: await listOwnFolders(cookies, mid) };
   },
-  fetchEntries: (msg) => initRun(msg.sourceFolderIds, { skipEntries: Boolean(msg.skipEntries) }).then((ctx) => ({ ok: true, ...ctx })),
+  fetchEntries: () => initRun().then((ctx) => ({ ok: true, ...ctx })),
   classifyOneBatch: (msg) => classifyChunk(msg.entries, msg.existingFolders, null, msg.customPrompt).then((verdicts) => ({ ok: true, verdicts })),
-  createFolderIfMissing: (msg) => ensureFolder(msg.title, msg.cookies).then((id) => ({ ok: true, id })),
   enrichEntry: (msg) => enrichOne(msg).then((entry) => ({ ok: true, entry })),
   cachedVerdict: async (msg) => {
     const cache = await loadVerdictCache();

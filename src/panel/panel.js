@@ -257,7 +257,7 @@ $('scan').addEventListener('click', async () => {
   }
   try {
     // 收藏夹清单走一次接口（建新夹需要 title->id 映射）
-    const init = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+    const init = await chrome.runtime.sendMessage({ type: 'fetchEntries' }).catch(() => null);
     const existing = init?.ok ? init.existing : [];
     const folderByTitle = init?.ok ? init.folderByTitle : {};
     const folderCounts = init?.ok ? init.folderCounts : {}; // 夹名 -> 条目数，用于 1000 上限判断
@@ -284,7 +284,7 @@ $('scan').addEventListener('click', async () => {
       pageNo += 1;
       // 每页开始刷新收藏夹清单：本轮新建的夹也要进 LLM 的「可用类别」，
       // 否则后续条目会重复提出已存在的类别名
-      const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+      const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries' }).catch(() => null);
       if (ref?.ok) {
         existing.length = 0;
         existing.push(...ref.existing);
@@ -456,7 +456,7 @@ $('scan').addEventListener('click', async () => {
                 await sleep(1200);
               }
               // 刷新夹映射（UI 建夹拿不到 mlid）
-              const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+              const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries' }).catch(() => null);
               if (ref?.ok && ref.folderByTitle[attemptTitle]) {
                 Object.assign(folderByTitle, ref.folderByTitle);
                 Object.assign(folderCounts, ref.folderCounts ?? {});
@@ -512,7 +512,7 @@ $('scan').addEventListener('click', async () => {
                   } catch { /* 尚未注入完成 */ }
                   await sleep(1200);
                 }
-                const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries', sourceFolderIds: ids, skipEntries: true }).catch(() => null);
+                const ref = await chrome.runtime.sendMessage({ type: 'fetchEntries' }).catch(() => null);
                 if (ref?.ok && ref.folderByTitle[seqTitle]) {
                   created[seqTitle] = ref.folderByTitle[seqTitle];
                   folderByTitle[seqTitle] = ref.folderByTitle[seqTitle];
