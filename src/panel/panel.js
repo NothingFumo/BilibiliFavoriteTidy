@@ -541,7 +541,7 @@ $('scan').addEventListener('click', async () => {
         let mResp = null;
         for (let attempt = 0; attempt <= 2; attempt++) {
           if (attempt > 0) {
-            logLine(`⏳ 移动失败，${attempt === 1 ? '2' : '5'} 秒后重试（${attempt}/2）`, 'log-info');
+            logLine(`⏳ 移动失败：${mResp?.error ?? '未知'}，${attempt === 1 ? '2' : '5'} 秒后重试（${attempt}/2）`, 'log-info');
             await sleep(attempt === 1 ? 2000 : 5000);
             await gate(); // 重试等待期间也可即时暂停
           }
