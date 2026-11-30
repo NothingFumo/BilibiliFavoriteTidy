@@ -1,0 +1,57 @@
+// 内存收藏页：与生产适配器同形，供轮次测试驱动，不碰 chrome 与 DOM。
+
+export function createMemoryFavlistPage({
+  pages = [[]],
+  folders = [],
+  moveFailures = 0,
+  limitTitles = [],
+  openError = null,
+} = {}) {
+  let pageIndex = 0;
+  let failures = moveFailures;
+  const calls = [];
+
+  const keyOf = (entry) => entry.key ?? entry.bvid ?? `t:${entry.title}`;
+
+  return {
+    calls,
+    folders,
+    async open(source) {
+      calls.push(['open', source]);
+      if (openError) throw openError;
+      pageIndex = 0;
+    },
+    async snapshot() {
+      const list = pages[pageIndex] ?? [];
+      return {
+        entries: list.map((entry) => ({ ...entry, key: keyOf(entry) })),
+        hasMore: pageIndex < pages.length - 1,
+      };
+    },
+    async nextPage() {
+      if (pageIndex >= pages.length - 1) return false;
+      pageIndex += 1;
+      calls.push(['nextPage', pageIndex]);
+      return true;
+    },
+    async move(key, target) {
+      calls.push(['move', key, target]);
+      if (failures > 0) {
+        failures -= 1;
+        return 'failed';
+      }
+      const list = pages[pageIndex] ?? [];
+      const index = list.findIndex((entry) => keyOf(entry) === key);
+      if (index < 0) return 'already-absent';
+      list.splice(index, 1);
+      return 'moved';
+    },
+    async createFolder(title) {
+      calls.push(['createFolder', title]);
+      if (limitTitles.includes(title)) return 'limit';
+      if (folders.some((folder) => folder.title === title)) return 'exists';
+      folders.push({ title, media_count: 0 });
+      return 'created';
+    },
+  };
+}

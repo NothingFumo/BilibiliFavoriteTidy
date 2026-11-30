@@ -47,7 +47,6 @@
     .folder { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
     #folders { margin-top: 6px; }
 
-    #summary { color: var(--muted); font-size: 12px; }
     #status {
       padding: 6px 12px; min-height: 16px; font-size: 12px;
       color: var(--muted); flex-shrink: 0;
@@ -100,16 +99,12 @@
     .card {
       border: 1px solid var(--border); border-radius: 8px;
       padding: 8px 10px; margin-bottom: 8px;
+      background: var(--card-bg, transparent);
     }
     .card .title-row { display: flex; justify-content: space-between; gap: 8px; }
     .card a { color: inherit; text-decoration: none; font-weight: 500;
               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .card a:hover { text-decoration: underline; }
-    .card {
-      border: 1px solid var(--border); border-radius: 8px;
-      padding: 8px 10px; margin-bottom: 8px;
-      background: var(--card-bg, transparent);
-    }
     .card.low { border-color: #d9770688; } /* 失败卡片橙色描边 */
 
     /* 设置覆盖层：iframe 内嵌 options 页（Browser-Copilot 同款） */
@@ -163,6 +158,7 @@
     <div class="report-bar">
       <button id="back" class="ghost">← 返回</button>
     </div>
+    <div id="result-list"></div>
   </section>
   <div id="status"></div>
 
@@ -186,7 +182,6 @@
     <button id="stop" class="ghost" hidden>中止</button>
     <span class="spacer"></span>
     <span id="progress"></span>
-    <span id="summary"></span>
     <button id="scan" class="primary" disabled>开始整理</button>
   </footer>
 
