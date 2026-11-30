@@ -3,5 +3,3 @@ dist/
 *.log
 .DS_Store
 .idea/
-docs/
-CONTEXT.md
