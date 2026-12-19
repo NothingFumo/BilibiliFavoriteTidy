@@ -2,7 +2,7 @@
 // 不持有条目身份、不恢复排序页码、不做跨导航重试——这些属于面板侧适配器。
 //
 // 协议：
-//   FAV_PING                                     -> { ok, url, isFavlist }
+//   FAV_PING                                     -> { ok, url }
 //   FAV_SNAPSHOT                                 -> { ok, url, sort, page, items, hasMore }
 //   FAV_CLICK_NEXT                               -> { ok, hasMore }
 //   FAV_CLICK_SORT { label }                     -> { ok }
@@ -119,11 +119,10 @@
   }
 
   function listCurrentPage() {
-    return getItemCards().map((card, index) => {
+    return getItemCards().map((card) => {
       const meta = cardMeta(card);
       const title = cardTitle(card);
       return {
-        index,
         dead: title === '已失效视频',
         title,
         ...meta,
@@ -244,11 +243,7 @@
     (async () => {
       try {
         if (msg.type === 'FAV_PING') {
-          sendResponse({
-            ok: true,
-            url: location.href,
-            isFavlist: /space\.bilibili\.com\/\d+\/favlist/.test(location.href),
-          });
+          sendResponse({ ok: true, url: location.href });
           return;
         }
 

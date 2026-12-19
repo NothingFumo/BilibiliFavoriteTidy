@@ -3,7 +3,7 @@
 
 import { resolveCategory } from '../shared/categories.js';
 
-export class CatalogError extends Error {
+class CatalogError extends Error {
   constructor(kind, message) {
     super(message);
     this.name = 'CatalogError';
@@ -16,18 +16,26 @@ export function createFolderCatalog({
   createFolder,
   limit = 1000,
   maxSeq = 20,
+  warn = () => {},
 } = {}) {
   let counts = new Map();
   let limitReached = false;
 
   async function refresh() {
     const folders = await readFolders();
-    counts = new Map(
-      (Array.isArray(folders) ? folders : []).map((folder) => [
-        folder.title,
-        Number(folder.media_count ?? folder.count ?? 0) || 0,
-      ]),
-    );
+    const seenTitles = new Set();
+    const duplicates = new Set();
+    const next = new Map();
+    for (const folder of Array.isArray(folders) ? folders : []) {
+      const title = folder?.title;
+      if (seenTitles.has(title)) duplicates.add(title);
+      seenTitles.add(title);
+      next.set(title, Number(folder?.media_count ?? folder?.count ?? 0) || 0);
+    }
+    if (duplicates.size > 0) {
+      warn(`收藏夹标题重复，按后者计数处理：${[...duplicates].join('、')}`);
+    }
+    counts = next;
     limitReached = false;
     return titles();
   }
@@ -95,5 +103,5 @@ export function createFolderCatalog({
     return sequence(base);
   }
 
-  return { refresh, titles, countOf, noteMoved, resolve };
+  return { refresh, titles, noteMoved, resolve };
 }

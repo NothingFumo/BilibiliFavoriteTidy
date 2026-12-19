@@ -15,7 +15,7 @@ export class LlmError extends Error {
   }
 }
 
-export function missingConfig(config) {
+function missingConfig(config) {
   return [
     !config?.llmBaseUrl && 'Base URL',
     !config?.llmApiKey && 'API Key',

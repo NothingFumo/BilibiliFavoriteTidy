@@ -2,11 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFolderCatalog } from '../src/panel/catalog.js';
 
-function setup({ folders = [], limit = 1000, limitFor = [], limitAll = false, failFor = [] } = {}) {
+function setup({
+  folders = [],
+  limit = 1000,
+  limitFor = [],
+  limitAll = false,
+  failFor = [],
+  warn,
+} = {}) {
   const created = [];
   let current = folders.map((folder) => ({ ...folder }));
   const catalog = createFolderCatalog({
     readFolders: async () => current.map((folder) => ({ ...folder })),
+    warn,
     createFolder: async (title) => {
       created.push(title);
       if (limitAll || limitFor.includes(title)) {
@@ -122,6 +130,22 @@ test('触达收藏夹总数上限后不再尝试建夹，现有夹仍可复用',
   assert.equal(reused.created, false);
   await assert.rejects(catalog.resolve('音乐'), (err) => err.kind === 'limit');
   assert.deepEqual(created, ['纪录片']);
+});
+
+test('刷新遇到重复标题时告警并按后者计数', async () => {
+  const warnings = [];
+  const { catalog } = setup({
+    folders: [
+      { title: '编程', media_count: 500 },
+      { title: '编程', media_count: 1000 },
+    ],
+    warn: (message) => warnings.push(message),
+  });
+  await catalog.refresh();
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /编程/);
+  const target = await catalog.resolve('编程');
+  assert.equal(target.title, '编程·1');
 });
 
 test('建夹失败映射为 create-failed 并带上页面错误', async () => {

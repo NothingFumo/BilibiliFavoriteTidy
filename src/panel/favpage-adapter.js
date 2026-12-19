@@ -7,7 +7,7 @@ const FAVLIST_URL = 'https://space.bilibili.com/*/favlist*';
 const SPACE_URL = 'https://space.bilibili.com/*';
 const CONTENT_FILE = 'src/content/favpage.js';
 
-export class FavPageError extends Error {
+class FavPageError extends Error {
   constructor(code, message) {
     super(message);
     this.name = 'FavPageError';
@@ -44,7 +44,6 @@ export function createChromeFavlistPage({
 } = {}) {
   let tabId = null;
   let source = null;
-  let baseline = null;
   const identity = createEntryIdentity();
 
   async function findTab() {
@@ -203,7 +202,6 @@ export function createChromeFavlistPage({
       id: sourceRef?.id != null ? Number(sourceRef.id) : undefined,
       title: sourceRef?.title ?? '',
     };
-    baseline = null;
     identity.reset();
 
     await ensureAlive();
@@ -223,16 +221,13 @@ export function createChromeFavlistPage({
     }
 
     await sleep(500);
-    baseline = await snapshotState();
-    if (baseline.items.length === 0) {
+    const initial = await snapshotState();
+    if (initial.items.length === 0) {
       for (const label of ['最多播放', '最近投稿']) {
         try {
           await send('FAV_CLICK_SORT', { label });
           const state = await snapshotState();
-          if (state.items.length > 0) {
-            baseline = state;
-            break;
-          }
+          if (state.items.length > 0) break;
         } catch {
           // 下一个排序兜底
         }
