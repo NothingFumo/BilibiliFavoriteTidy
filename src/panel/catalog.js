@@ -48,8 +48,22 @@ export function createFolderCatalog({
     return counts.get(title) ?? 0;
   }
 
-  function noteMoved(title, delta = 1) {
-    counts.set(title, Math.max(0, countOf(title) + delta));
+  function recordOutcome({ outcome, sourceTitle, targetTitle } = {}) {
+    if (outcome === 'moved') {
+      if (sourceTitle === targetTitle) return;
+      if (sourceTitle && counts.has(sourceTitle)) {
+        counts.set(sourceTitle, Math.max(0, countOf(sourceTitle) - 1));
+      }
+      if (targetTitle) counts.set(targetTitle, countOf(targetTitle) + 1);
+      return;
+    }
+    if (outcome === 'already-absent' && sourceTitle && counts.has(sourceTitle)) {
+      counts.set(sourceTitle, Math.max(0, countOf(sourceTitle) - 1));
+    }
+  }
+
+  function snapshot() {
+    return Object.fromEntries(counts);
   }
 
   function limitError(base) {
@@ -103,5 +117,5 @@ export function createFolderCatalog({
     return sequence(base);
   }
 
-  return { refresh, titles, noteMoved, resolve };
+  return { refresh, titles, snapshot, resolve, recordOutcome };
 }

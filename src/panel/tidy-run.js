@@ -55,16 +55,11 @@ export function createTidyRunner({
     const createdFolders = [];
     const warnings = [];
     const seen = new Set();
-    const movedByTarget = {};
     let folderLimitWarned = false;
 
     function record(entry, outcome, extra = {}) {
-      if (outcome === 'moved') {
-        counts.moved += 1;
-        if (extra.target) {
-          movedByTarget[extra.target] = (movedByTarget[extra.target] ?? 0) + 1;
-        }
-      } else if (outcome === 'skipped') counts.skipped += 1;
+      if (outcome === 'moved') counts.moved += 1;
+      else if (outcome === 'skipped') counts.skipped += 1;
       else counts.failed += 1;
       counts.seen = outcomes.length + 1;
 
@@ -91,12 +86,7 @@ export function createTidyRunner({
         status,
         source,
         counts: { ...counts, seen: outcomes.length },
-        folderMoves: {
-          sourceId: source?.id ?? null,
-          sourceTitle: source?.title ?? '',
-          movedOut: counts.moved,
-          targets: { ...movedByTarget },
-        },
+        folderCounts: catalog.snapshot(),
         entries: outcomes,
         foldersCreated: [...createdFolders],
         elapsedMs: Math.max(0, now() - startedAt - pausedMs),
@@ -173,6 +163,13 @@ export function createTidyRunner({
           continue;
         }
 
+        if (target.title === source?.title) {
+          emit({ type: 'log', level: 'info', text: `留原地：目标夹即源夹「${target.title}」` });
+          record(entry, 'skipped', { reason: '目标夹即源夹' });
+          results.push({ entry, outcome: 'skipped' });
+          continue;
+        }
+
         if (target.created && !createdFolders.includes(target.title)) {
           createdFolders.push(target.title);
           emit({ type: 'log', level: 'ok', text: `新建收藏夹「${target.title}」` });
@@ -194,10 +191,19 @@ export function createTidyRunner({
           record(entry, 'failed', { target: target.title, error: '移动未确认' });
           results.push({ entry, outcome: 'failed' });
         } else if (moveResult === 'already-absent') {
+          catalog.recordOutcome({
+            outcome: 'already-absent',
+            sourceTitle: source?.title,
+            targetTitle: target.title,
+          });
           record(entry, 'skipped', { target: target.title, reason: '条目已不在源夹' });
           results.push({ entry, outcome: 'skipped' });
         } else {
-          catalog.noteMoved(target.title);
+          catalog.recordOutcome({
+            outcome: 'moved',
+            sourceTitle: source?.title,
+            targetTitle: target.title,
+          });
           record(entry, 'moved', { target: target.title });
           results.push({ entry, outcome: 'moved' });
           emit({ type: 'log', level: 'ok', text: `✓ ${entry.title} → ${target.title}` });

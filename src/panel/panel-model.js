@@ -106,31 +106,27 @@ export function createPanelModel() {
     logs.length = 0;
   }
 
-  function applyMoves(next) {
-    const moves = next.folderMoves ?? next;
-    const movedOut = Number(moves?.movedOut ?? next.counts?.moved ?? 0) || 0;
-    if (movedOut > 0) {
-      const sourceId = moves?.sourceId ?? next.source?.id;
-      const sourceTitle = moves?.sourceTitle ?? next.source?.title;
-      const source =
-        folders.find((folder) => folder.id != null && sourceId != null && folder.id === Number(sourceId)) ??
-        folders.find((folder) => folder.title === sourceTitle);
-      if (source) source.count = Math.max(0, source.count - movedOut);
-    }
-
-    const targets = moves?.targets && typeof moves.targets === 'object' ? moves.targets : {};
-    for (const [title, count] of Object.entries(targets)) {
-      const add = Number(count) || 0;
-      if (!add) continue;
-      const existing = folders.find((folder) => folder.title === title);
-      if (existing) existing.count += add;
-      else folders.push({ id: null, title, count: add, created: true });
+  function applyFolderCounts(next) {
+    const folderCounts =
+      next.folderCounts && typeof next.folderCounts === 'object' ? next.folderCounts : {};
+    for (const folder of folders) {
+      if (Object.hasOwn(folderCounts, folder.title)) {
+        folder.count = Math.max(0, Number(folderCounts[folder.title]) || 0);
+      }
     }
 
     for (const title of next.foldersCreated ?? []) {
-      if (!folders.some((folder) => folder.title === title)) {
-        folders.push({ id: null, title, count: 0, created: true });
+      const existing = folders.find((folder) => folder.title === title);
+      if (existing) {
+        existing.created = true;
+        continue;
       }
+      folders.push({
+        id: null,
+        title,
+        count: Math.max(0, Number(folderCounts[title]) || 0),
+        created: true,
+      });
     }
   }
 
@@ -153,7 +149,7 @@ export function createPanelModel() {
     run = { active: false, paused: false, stopRequested: false };
     progress = null;
     view = 'report';
-    applyMoves(next);
+    applyFolderCounts(next);
     statusText = describeReport(next);
   }
 

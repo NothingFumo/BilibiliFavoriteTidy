@@ -106,13 +106,48 @@ test('歧义类别不建夹', async () => {
   assert.deepEqual(created, []);
 });
 
+test('移动成功同时扣减源夹并增加目标夹，快照包含新建夹', async () => {
+  const { catalog } = setup({
+    folders: [
+      { title: '源夹', media_count: 5 },
+      { title: '音乐', media_count: 2 },
+    ],
+  });
+  await catalog.refresh();
+  catalog.recordOutcome({ outcome: 'moved', sourceTitle: '源夹', targetTitle: '音乐' });
+  assert.deepEqual(catalog.snapshot(), { 源夹: 4, 音乐: 3 });
+
+  await catalog.resolve('编程');
+  catalog.recordOutcome({ outcome: 'moved', sourceTitle: '源夹', targetTitle: '编程' });
+  assert.deepEqual(catalog.snapshot(), { 源夹: 3, 音乐: 3, 编程: 1 });
+});
+
+test('条目已离源时只扣减源夹计数，目标夹不变', async () => {
+  const { catalog } = setup({
+    folders: [
+      { title: '源夹', media_count: 5 },
+      { title: '音乐', media_count: 2 },
+    ],
+  });
+  await catalog.refresh();
+  catalog.recordOutcome({ outcome: 'already-absent', sourceTitle: '源夹', targetTitle: '音乐' });
+  assert.deepEqual(catalog.snapshot(), { 源夹: 4, 音乐: 2 });
+});
+
+test('目标夹即源夹时计数净变化为零', async () => {
+  const { catalog } = setup({ folders: [{ title: '源夹', media_count: 5 }] });
+  await catalog.refresh();
+  catalog.recordOutcome({ outcome: 'moved', sourceTitle: '源夹', targetTitle: '源夹' });
+  assert.deepEqual(catalog.snapshot(), { 源夹: 5 });
+});
+
 test('本地计数递增后触发容量切换', async () => {
   const { catalog, created } = setup({
     folders: [{ title: '编程', media_count: 999 }],
     limit: 1000,
   });
   await catalog.refresh();
-  catalog.noteMoved('编程');
+  catalog.recordOutcome({ outcome: 'moved', sourceTitle: '源夹', targetTitle: '编程' });
   const target = await catalog.resolve('编程');
   assert.equal(target.title, '编程·1');
   assert.deepEqual(created, ['编程·1']);

@@ -44,7 +44,10 @@ test('模型判定被移动到现有收藏夹', async () => {
       { title: 'A', bvid: 'BV1', up: 'U1' },
       { title: 'B', bvid: 'BV2', up: 'U2' },
     ]],
-    folders: [{ title: '音乐', media_count: 0 }],
+    folders: [
+      { title: '源夹', media_count: 5 },
+      { title: '音乐', media_count: 0 },
+    ],
     classify: async (entries) => entries.map(() => ({ category: '音乐', reason: '模型' })),
   });
 
@@ -58,12 +61,25 @@ test('模型判定被移动到现有收藏夹', async () => {
     ['move', 'BV1', '音乐'],
     ['move', 'BV2', '音乐'],
   ]);
-  assert.deepEqual(result.folderMoves, {
-    sourceId: 1,
-    sourceTitle: '源夹',
-    movedOut: 2,
-    targets: { 音乐: 2 },
+  assert.deepEqual(result.folderCounts, { 源夹: 3, 音乐: 2 });
+});
+
+test('目标夹即源夹时留原地跳过，不调用页面移动且计数不变', async () => {
+  const { page, runner } = setup({
+    pages: [[{ title: 'A', bvid: 'BV1', up: 'U1' }]],
+    folders: [{ title: '源夹', media_count: 3 }],
+    classify: async () => [{ category: '源夹', reason: '同类' }],
   });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.counts.moved, 0);
+  assert.equal(result.counts.skipped, 1);
+  assert.equal(result.entries[0].outcome, 'skipped');
+  assert.equal(result.entries[0].reason, '目标夹即源夹');
+  assert.deepEqual(page.calls.filter(([kind]) => kind === 'move'), []);
+  assert.deepEqual(result.folderCounts, { 源夹: 3 });
 });
 
 test('新类别自动建夹后移动', async () => {
@@ -263,10 +279,13 @@ test('失效视频无法归类时留原地且不会无限重试', async () => {
   );
 });
 
-test('条目已不在源夹时记留地报告且不增加目标计数', async () => {
+test('条目已不在源夹时记留地报告、只扣源夹且不增加目标计数', async () => {
   const { page, runner } = setup({
     pages: [[{ title: 'A', bvid: 'BV1', up: 'U1' }]],
-    folders: [{ title: '音乐', media_count: 0 }],
+    folders: [
+      { title: '源夹', media_count: 1 },
+      { title: '音乐', media_count: 0 },
+    ],
     alreadyAbsentKeys: ['BV1'],
     classify: async () => [{ category: '音乐', reason: '同歌手' }],
   });
@@ -279,8 +298,7 @@ test('条目已不在源夹时记留地报告且不增加目标计数', async ()
   assert.equal(result.counts.failed, 0);
   assert.equal(result.entries[0].outcome, 'skipped');
   assert.equal(result.entries[0].reason, '条目已不在源夹');
-  assert.equal(result.folderMoves.movedOut, 0);
-  assert.deepEqual(result.folderMoves.targets, {});
+  assert.deepEqual(result.folderCounts, { 源夹: 0, 音乐: 0 });
   assert.equal(page.folders.find((folder) => folder.title === '音乐').media_count, 0);
 });
 
