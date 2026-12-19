@@ -45,7 +45,7 @@ async function enrichOne(entry, cookies) {
     const view = await call(`${API}/x/web-interface/view?bvid=${entry.bvid}`, { cookies });
     result.tname = view.tname ?? '';
     result.intro = view.desc ?? entry.intro ?? '';
-    result.duration = view.duration ?? entry.duration ?? null;
+    result.durationSeconds = view.duration ?? entry.durationSeconds ?? null;
     viewOk = true;
   } catch {
     // view 失败保留页面字段

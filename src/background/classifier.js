@@ -19,7 +19,7 @@ function buildPrompt(entries, titles, miscFolderName, miscEnabled) {
     标题: entry.title,
     ...(entry.intro ? { 简介: String(entry.intro).slice(0, 200) } : {}),
     ...(entry.upper?.name || entry.up ? { UP主: entry.upper?.name ?? entry.up } : {}),
-    ...(entry.duration != null ? { 时长秒: entry.duration } : {}),
+    ...(entry.durationSeconds != null ? { 时长秒: entry.durationSeconds } : {}),
     ...(entry.tname ? { 分区: entry.tname } : {}),
     ...(entry.tags?.length ? { 标签: entry.tags.slice(0, 8) } : {}),
     ...(entry.playText ? { 播放量: entry.playText } : {}),

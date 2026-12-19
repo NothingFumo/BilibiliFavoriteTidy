@@ -42,6 +42,14 @@
     );
   }
 
+  function parseDurationSeconds(text) {
+    const parts = String(text ?? '').trim().split(':');
+    if (parts.length < 2) return null;
+    const numbers = parts.map((part) => Number(part));
+    if (numbers.some((value) => !Number.isFinite(value) || value < 0)) return null;
+    return numbers.reduce((total, value) => total * 60 + value, 0);
+  }
+
   function cardMeta(card) {
     const upRaw = card.querySelector('.bili-video-card__author span[title]')?.getAttribute('title') ?? '';
     const [up = '', favAt = ''] = upRaw.split('·').map((s) => s.trim());
@@ -52,9 +60,9 @@
       up,
       favAt,
       bvid,
-      play: stats[0] ?? '',
-      danmaku: stats[1] ?? '',
-      duration: stats[2] ?? '',
+      playText: stats[0] ?? '',
+      danmakuText: stats[1] ?? '',
+      durationSeconds: parseDurationSeconds(stats[2] ?? ''),
     };
   }
 

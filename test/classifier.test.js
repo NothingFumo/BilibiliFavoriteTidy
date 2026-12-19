@@ -68,6 +68,27 @@ test('响应不含 JSON 时抛解析错误', () => {
   );
 });
 
+test('prompt 接收页面信号字段与秒制时长', async () => {
+  let sentPrompt = '';
+  const classifier = makeClassifier(async (_cfg, messages) => {
+    sentPrompt = messages[0].content;
+    return { content: '{"category":"编程","reason":"教程"}' };
+  });
+  await classifier.classify(
+    [{
+      title: 'A',
+      bvid: 'BV1',
+      playText: '12.3万',
+      danmakuText: '1234',
+      durationSeconds: 754,
+    }],
+    ['编程'],
+  );
+  assert.match(sentPrompt, /"播放量":"12\.3万"/);
+  assert.match(sentPrompt, /"弹幕":"1234"/);
+  assert.match(sentPrompt, /"时长秒":754/);
+});
+
 test('分类器把用户补充规则追加到 prompt 末尾', async () => {
   let sentPrompt = '';
   const classifier = makeClassifier(async (_cfg, messages) => {
