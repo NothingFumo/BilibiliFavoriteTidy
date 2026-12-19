@@ -136,6 +136,16 @@ test('中止报告状态文案与返回选择视图', () => {
   assert.equal(model.getState().report.status, 'aborted');
 });
 
+test('重连时同步运行与暂停状态，结束后清空过期运行态', () => {
+  const model = selectedModel();
+  model.syncRun({ running: true, paused: true });
+  assert.equal(model.getState().run.active, true);
+  assert.equal(model.getState().run.paused, true);
+  assert.equal(model.getState().view, 'select');
+  model.syncRun({ running: false, paused: false });
+  assert.equal(model.getState().run.active, false);
+});
+
 test('失败时重置运行态并记录错误日志', () => {
   const model = selectedModel();
   model.beginRun();

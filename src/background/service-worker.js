@@ -1,4 +1,5 @@
-// Service worker: 短调用路由。一轮整理的编排在侧边栏，这里只做单次读写。
+// Service worker: 短调用路由与页面桥。一轮整理编排在 offscreen document（ADR-0005），
+// 这里只做单次读写与 tabs/scripting 代理。
 
 import { readAccount, enrichEntries } from './bilibili-reads.js';
 import { createClassifier } from './classifier.js';
@@ -21,6 +22,34 @@ const verdictStore = createVerdictStore({
 });
 const verdictService = createVerdictService({ store: verdictStore, classifier });
 
+const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
+const TABS_METHODS = new Set(['query', 'sendMessage', 'get', 'update', 'executeScript']);
+let creatingOffscreen = null;
+
+async function ensureTidyHost() {
+  const url = chrome.runtime.getURL(OFFSCREEN_PATH);
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: ['OFFSCREEN_DOCUMENT'],
+    documentUrls: [url],
+  });
+  if (contexts.length > 0) return;
+
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return;
+  }
+  creatingOffscreen = chrome.offscreen.createDocument({
+    url: OFFSCREEN_PATH,
+    reasons: ['WORKERS'],
+    justification: '承载跨侧边栏生命周期的一轮整理编排与页面自动化',
+  });
+  try {
+    await creatingOffscreen;
+  } finally {
+    creatingOffscreen = null;
+  }
+}
+
 const handlers = {
   listFolders: async () => {
     const { mid, folders } = await readAccount();
@@ -32,6 +61,20 @@ const handlers = {
       customPrompt: msg.customPrompt,
     });
     return { ok: true, verdicts };
+  },
+  ensureTidyHost: async () => {
+    await ensureTidyHost();
+    return { ok: true };
+  },
+  tabsCall: async (msg) => {
+    const method = String(msg?.method ?? '');
+    if (!TABS_METHODS.has(method)) {
+      throw new Error(`未知页面桥方法：${method}`);
+    }
+    const args = Array.isArray(msg.args) ? msg.args : [];
+    const target = method === 'executeScript' ? chrome.scripting : chrome.tabs;
+    const result = await target[method](...args);
+    return { ok: true, result };
   },
 };
 

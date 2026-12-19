@@ -1,9 +1,10 @@
-import { startTidyRun } from './start-tidy.js';
+import { connectTidyHost } from './tidy-host.js';
 import { createPanelModel, formatDuration } from './panel-model.js';
 
 const $ = (id) => document.getElementById(id);
 const model = createPanelModel();
-let runHandle = null;
+let hostClient = null;
+let hostPromise = null;
 let renderedLogs = 0;
 
 function renderView() {
@@ -136,10 +137,51 @@ function renderAll() {
   renderControls();
 }
 
-function handleEvent(event) {
-  model.applyEvent(event);
-  renderLogs();
-  renderControls();
+function handleHostMessage(message) {
+  const { kind, payload } = message;
+  if (kind === 'event') {
+    model.applyEvent(payload);
+    renderLogs();
+    renderControls();
+  } else if (kind === 'report') {
+    model.applyReport(payload);
+    renderAll();
+  } else if (kind === 'error') {
+    model.failRun(payload);
+    renderAll();
+  }
+}
+
+function ensureHostClient() {
+  if (hostClient) return Promise.resolve(hostClient);
+  if (!hostPromise) {
+    hostPromise = connectTidyHost({
+      onMessage: handleHostMessage,
+      onState: ({ running, paused }) => {
+        model.syncRun({ running, paused });
+        renderAll();
+      },
+    })
+      .then((client) => {
+        hostClient = client;
+        return client;
+      })
+      .catch((err) => {
+        hostPromise = null;
+        throw err;
+      });
+  }
+  return hostPromise;
+}
+
+async function initHost() {
+  try {
+    await ensureHostClient();
+    renderControls();
+  } catch (err) {
+    model.addLog('fail', `✗ 整理宿主连接失败：${err.message}`);
+    renderLogs();
+  }
 }
 
 function clearLog() {
@@ -160,22 +202,32 @@ async function loadFolders() {
   }
 }
 
-$('pause').addEventListener('click', () => {
+$('pause').addEventListener('click', async () => {
   if (!model.getState().run.active) return;
   const paused = model.togglePause();
-  if (runHandle) {
-    if (paused) runHandle.pause();
-    else runHandle.resume();
-  }
   renderLogs();
   renderControls();
+  try {
+    const client = await ensureHostClient();
+    if (paused) await client.pause();
+    else await client.resume();
+  } catch (err) {
+    model.addLog('fail', `✗ ${err.message}`);
+    renderLogs();
+  }
 });
 
-$('stop').addEventListener('click', () => {
+$('stop').addEventListener('click', async () => {
   if (!model.requestStop()) return;
-  runHandle?.abort();
   renderLogs();
   renderControls();
+  try {
+    const client = await ensureHostClient();
+    await client.abort();
+  } catch (err) {
+    model.addLog('fail', `✗ ${err.message}`);
+    renderLogs();
+  }
 });
 
 $('log-clear').addEventListener('click', clearLog);
@@ -207,29 +259,14 @@ $('scan').addEventListener('click', async () => {
   if (!source || !model.beginRun()) return;
   renderAll();
 
-  let handle;
   try {
-    handle = await startTidyRun({
+    const client = await ensureHostClient();
+    await client.start({
       source: { id: source.id, title: source.title },
       customPrompt: $('custom-prompt').value.trim(),
-      onEvent: handleEvent,
     });
   } catch (err) {
     model.failRun(err.message);
-    renderAll();
-    return;
-  }
-
-  runHandle = handle;
-  renderControls();
-
-  try {
-    const result = await handle.done;
-    model.applyReport(result);
-  } catch (err) {
-    model.failRun(err.message);
-  } finally {
-    runHandle = null;
     renderAll();
   }
 });
@@ -248,4 +285,4 @@ renderControls();
   }
 })();
 
-loadFolders();
+loadFolders().then(initHost);

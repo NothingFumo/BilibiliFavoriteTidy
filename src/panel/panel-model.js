@@ -157,6 +157,15 @@ export function createPanelModel() {
     statusText = describeReport(next);
   }
 
+  function syncRun(snapshot) {
+    if (snapshot?.running) {
+      run = { active: true, paused: Boolean(snapshot.paused), stopRequested: false };
+      view = 'select';
+    } else if (run.active) {
+      run = { active: false, paused: false, stopRequested: false };
+    }
+  }
+
   function goSelect() {
     view = 'select';
   }
@@ -185,6 +194,7 @@ export function createPanelModel() {
     addLog: pushLog,
     clearLog,
     applyReport,
+    syncRun,
     goSelect,
     failRun,
     getState,
