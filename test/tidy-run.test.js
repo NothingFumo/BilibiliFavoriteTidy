@@ -9,10 +9,18 @@ function setup({
   folders = [],
   classify,
   moveFailures = 0,
+  alreadyAbsentKeys = [],
   openError = null,
   limitTitles = [],
 } = {}) {
-  const page = createMemoryFavlistPage({ pages, folders, moveFailures, openError, limitTitles });
+  const page = createMemoryFavlistPage({
+    pages,
+    folders,
+    moveFailures,
+    alreadyAbsentKeys,
+    openError,
+    limitTitles,
+  });
   const catalog = createFolderCatalog({
     readFolders: async () => folders,
     createFolder: (title) => page.createFolder(title),
@@ -144,6 +152,78 @@ test('打开收藏页失败时 done 拒绝', async () => {
   });
   const handle = runner.start({ source: { id: 1, title: '源夹' } });
   await assert.rejects(handle.done, /未找到收藏夹页面/);
+});
+
+test('同页多条失效视频都参与分类并全部移入普通类别', async () => {
+  const { page, runner } = setup({
+    pages: [[
+      { title: '已失效视频', up: '', dead: true },
+      { title: '已失效视频', up: '', dead: true },
+      { title: '已失效视频', up: '', dead: true },
+    ]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    classify: async (entries) => entries.map(() => ({ category: '音乐', reason: '按收藏时间' })),
+  });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.counts.moved, 3);
+  assert.deepEqual(
+    result.entries.map((item) => [item.dead, item.outcome, item.target]),
+    [
+      [true, 'moved', '音乐'],
+      [true, 'moved', '音乐'],
+      [true, 'moved', '音乐'],
+    ],
+  );
+  assert.deepEqual(
+    page.calls.filter(([kind]) => kind === 'createFolder'),
+    [],
+  );
+});
+
+test('失效视频无法归类时留原地且不会无限重试', async () => {
+  const { page, runner } = setup({
+    pages: [[
+      { title: '已失效视频', up: '', dead: true },
+      { title: '已失效视频', up: '', dead: true },
+      { title: '已失效视频', up: '', dead: true },
+    ]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    classify: async (entries) => entries.map(() => ({ category: null, reason: '无信号' })),
+  });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.counts.skipped, 3);
+  assert.equal(result.counts.moved, 0);
+  assert.deepEqual(
+    page.calls.filter(([kind]) => kind === 'move'),
+    [],
+  );
+});
+
+test('条目已不在源夹时记留地报告且不增加目标计数', async () => {
+  const { page, runner } = setup({
+    pages: [[{ title: 'A', bvid: 'BV1', up: 'U1' }]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    alreadyAbsentKeys: ['BV1'],
+    classify: async () => [{ category: '音乐', reason: '同歌手' }],
+  });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.counts.moved, 0);
+  assert.equal(result.counts.skipped, 1);
+  assert.equal(result.counts.failed, 0);
+  assert.equal(result.entries[0].outcome, 'skipped');
+  assert.equal(result.entries[0].reason, '条目已不在源夹');
+  assert.equal(result.folderMoves.movedOut, 0);
+  assert.deepEqual(result.folderMoves.targets, {});
+  assert.equal(page.folders.find((folder) => folder.title === '音乐').media_count, 0);
 });
 
 test('收藏夹上限时留原地并只告警一次，现有夹继续移动', async () => {

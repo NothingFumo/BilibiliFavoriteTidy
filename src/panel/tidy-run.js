@@ -107,37 +107,23 @@ export function createTidyRunner({
     }
 
     async function processSlice(slice) {
-      const verdictByKey = new Map();
-      const needClassification = [];
-
-      for (const entry of slice) {
-        if (entry.dead) {
-          verdictByKey.set(entry.key, { category: '失效', reason: '失效视频直移' });
-          continue;
-        }
-        needClassification.push(entry);
+      let verdicts = [];
+      try {
+        const outcome = await classify(slice, catalog.titles(), { customPrompt });
+        verdicts = Array.isArray(outcome) ? outcome : outcome?.verdicts ?? [];
+      } catch (err) {
+        warnings.push({ code: 'classify-failed', message: String(err?.message ?? err) });
+        verdicts = slice.map(() => ({
+          category: null,
+          reason: `分类失败：${err?.message ?? err}`,
+        }));
       }
 
-      if (needClassification.length > 0) {
-        try {
-          const verdicts = await classify(needClassification, catalog.titles(), { customPrompt });
-          needClassification.forEach((entry, index) => {
-            verdictByKey.set(entry.key, verdicts[index] ?? { category: null, reason: '' });
-          });
-        } catch (err) {
-          warnings.push({ code: 'classify-failed', message: String(err?.message ?? err) });
-          needClassification.forEach((entry) => {
-            verdictByKey.set(entry.key, {
-              category: null,
-              reason: `分类失败：${err?.message ?? err}`,
-            });
-          });
-        }
-      }
-
-      for (const entry of slice) {
+      const results = [];
+      for (let index = 0; index < slice.length; index += 1) {
+        const entry = slice[index];
         await checkpoint();
-        const verdict = verdictByKey.get(entry.key) ?? { category: null, reason: '' };
+        const verdict = verdicts[index] ?? { category: null, reason: '' };
         emit({
           type: 'log',
           level: 'info',
@@ -145,6 +131,7 @@ export function createTidyRunner({
         });
         if (!verdict.category) {
           record(entry, 'skipped', { reason: verdict.reason });
+          results.push({ entry, outcome: 'skipped' });
           continue;
         }
 
@@ -164,9 +151,11 @@ export function createTidyRunner({
               emit({ type: 'log', level: 'fail', text: `⚠ ${err.message}` });
             }
             record(entry, 'skipped', { reason: err.message });
+            results.push({ entry, outcome: 'skipped' });
           } else {
             warnings.push({ code: 'target-failed', message: String(err?.message ?? err) });
             record(entry, 'failed', { error: err.message });
+            results.push({ entry, outcome: 'failed' });
           }
           continue;
         }
@@ -184,17 +173,24 @@ export function createTidyRunner({
             target: target.title,
             error: String(err?.message ?? err),
           });
+          results.push({ entry, outcome: 'failed' });
           continue;
         }
 
         if (moveResult === 'failed') {
           record(entry, 'failed', { target: target.title, error: '移动未确认' });
+          results.push({ entry, outcome: 'failed' });
+        } else if (moveResult === 'already-absent') {
+          record(entry, 'skipped', { target: target.title, reason: '条目已不在源夹' });
+          results.push({ entry, outcome: 'skipped' });
         } else {
           catalog.noteMoved(target.title);
           record(entry, 'moved', { target: target.title });
+          results.push({ entry, outcome: 'moved' });
           emit({ type: 'log', level: 'ok', text: `✓ ${entry.title} → ${target.title}` });
         }
       }
+      return results;
     }
 
     async function run() {
@@ -226,8 +222,13 @@ export function createTidyRunner({
             for (let index = 0; index < pending.length; index += size) {
               await checkpoint();
               const slice = pending.slice(index, index + size);
-              slice.forEach((entry) => seen.add(entry.key));
-              await processSlice(slice);
+              slice.forEach((entry) => {
+                if (!entry.dead) seen.add(entry.key);
+              });
+              const results = await processSlice(slice);
+              results.forEach(({ entry, outcome }) => {
+                if (entry.dead && outcome !== 'moved') seen.add(entry.key);
+              });
             }
           }
 

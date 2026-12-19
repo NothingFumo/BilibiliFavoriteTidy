@@ -6,6 +6,7 @@ export function createMemoryFavlistPage({
   pages = [[]],
   folders = [],
   moveFailures = 0,
+  alreadyAbsentKeys = [],
   limitTitles = [],
   openError = null,
 } = {}) {
@@ -44,6 +45,7 @@ export function createMemoryFavlistPage({
         failures -= 1;
         return 'failed';
       }
+      if (alreadyAbsentKeys.includes(key)) return 'already-absent';
       const list = pages[pageIndex] ?? [];
       const index = list.findIndex((entry) => keyOf(entry) === key);
       if (index < 0) return 'already-absent';
