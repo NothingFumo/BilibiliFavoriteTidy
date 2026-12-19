@@ -7,7 +7,6 @@ import { createMemoryFavlistPage } from './helpers/memory-favpage.js';
 function setup({
   pages,
   folders = [],
-  cacheHits = {},
   classify,
   moveFailures = 0,
   openError = null,
@@ -18,25 +17,17 @@ function setup({
     readFolders: async () => folders,
     createFolder: (title) => page.createFolder(title),
   });
-  const cache = {
-    lookups: [],
-    async lookup(bvid, titles) {
-      this.lookups.push([bvid, [...titles]]);
-      return cacheHits[bvid] ?? null;
-    },
-  };
-  const runner = createTidyRunner({ page, catalog, cache, classify });
-  return { page, catalog, cache, runner, folders };
+  const runner = createTidyRunner({ page, catalog, classify });
+  return { page, catalog, runner, folders };
 }
 
-test('缓存命中与模型判定都被移动到现有收藏夹', async () => {
-  const { page, cache, runner } = setup({
+test('模型判定被移动到现有收藏夹', async () => {
+  const { page, runner } = setup({
     pages: [[
       { title: 'A', bvid: 'BV1', up: 'U1' },
       { title: 'B', bvid: 'BV2', up: 'U2' },
     ]],
     folders: [{ title: '音乐', media_count: 0 }],
-    cacheHits: { BV1: { category: '音乐', reason: '同歌手' } },
     classify: async (entries) => entries.map(() => ({ category: '音乐', reason: '模型' })),
   });
 
@@ -50,8 +41,6 @@ test('缓存命中与模型判定都被移动到现有收藏夹', async () => {
     ['move', 'BV1', '音乐'],
     ['move', 'BV2', '音乐'],
   ]);
-  assert.equal(cache.lookups[0][0], 'BV1');
-  assert.deepEqual(cache.lookups[1][1], ['音乐']);
 });
 
 test('新类别自动建夹后移动', async () => {

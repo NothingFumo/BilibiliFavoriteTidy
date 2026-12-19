@@ -6,6 +6,7 @@ import { loadConfig } from '../shared/config.js';
 import { createLlmTransport } from '../shared/llm-transport.js';
 import { createVerdictStore } from '../shared/verdict-store.js';
 import { resolveCategory } from '../shared/categories.js';
+import { createVerdictService } from './verdict-service.js';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
@@ -18,6 +19,7 @@ const verdictStore = createVerdictStore({
   resolveCategory,
   warn: (message) => console.warn(message),
 });
+const verdictService = createVerdictService({ store: verdictStore, classifier });
 
 const handlers = {
   listFolders: async () => {
@@ -26,16 +28,11 @@ const handlers = {
   },
   classify: async (msg) => {
     const titles = Array.isArray(msg.titles) ? msg.titles : [];
-    const verdicts = await classifier.classify(msg.entries, titles, {
+    const verdicts = await verdictService.classify(msg.entries, titles, {
       customPrompt: msg.customPrompt,
     });
-    await verdictStore.record(msg.entries, verdicts, titles);
     return { ok: true, verdicts };
   },
-  cachedVerdict: async (msg) => ({
-    ok: true,
-    hit: await verdictStore.lookup(msg.bvid, Array.isArray(msg.titles) ? msg.titles : []),
-  }),
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

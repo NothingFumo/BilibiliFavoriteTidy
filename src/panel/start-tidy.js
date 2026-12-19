@@ -26,20 +26,13 @@ function createDeps() {
     createFolder: (title) => page.createFolder(title),
   });
 
-  const cache = {
-    lookup: async (bvid, titles) => {
-      const response = await send({ type: 'cachedVerdict', bvid, titles });
-      return response?.ok ? response.hit : null;
-    },
-  };
-
   const classify = async (entries, titles, { customPrompt } = {}) => {
     const response = await send({ type: 'classify', entries, titles, customPrompt });
     if (!response?.ok) throw new Error(response?.error ?? '分类失败');
     return response.verdicts;
   };
 
-  return { page, catalog, classify, cache };
+  return { page, catalog, classify };
 }
 
 export async function startTidyRun({ source, batchSize, customPrompt, onEvent }) {

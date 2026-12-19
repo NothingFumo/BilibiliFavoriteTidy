@@ -1,5 +1,5 @@
 // 整理轮次：一轮从源夹读取、分类、建夹、移动的完整编排。
-// 不接触 chrome.*、fetch、setTimeout；页面、目录、分类、缓存全部由调用方注入。
+// 不接触 chrome.*、fetch、setTimeout；页面、目录、分类全部由调用方注入。
 
 class RunAborted extends Error {
   constructor() {
@@ -12,7 +12,6 @@ export function createTidyRunner({
   page,
   catalog,
   classify,
-  cache,
   onEvent = () => {},
   now = () => Date.now(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -106,22 +105,7 @@ export function createTidyRunner({
           verdictByKey.set(entry.key, { category: '失效', reason: '失效视频直移' });
           continue;
         }
-        let hit = null;
-        if (entry.bvid) {
-          try {
-            hit = await cache.lookup(entry.bvid, catalog.titles());
-          } catch (err) {
-            warnings.push({ code: 'cache-degraded', message: String(err?.message ?? err) });
-          }
-        }
-        if (hit?.category) {
-          verdictByKey.set(entry.key, {
-            category: hit.category,
-            reason: `${hit.reason ?? ''}（缓存）`,
-          });
-        } else {
-          needClassification.push(entry);
-        }
+        needClassification.push(entry);
       }
 
       if (needClassification.length > 0) {

@@ -24,20 +24,24 @@ export function createVerdictStore({
     }
   }
 
+  // 批量查询：一次读取存储，返回与输入等长的命中数组（未命中为 null）。
   // titles 是「判定产生当时」的收藏夹标题清单。
-  async function lookup(bvid, titles = []) {
-    if (!bvid) return null;
+  async function lookup(bvids, titles = []) {
+    const list = Array.isArray(bvids) ? bvids : [];
+    if (list.length === 0) return [];
     const cache = await read();
-    if (!cache) return null;
-    const hit = cache[bvid];
-    if (!hit || typeof hit.category !== 'string') return null;
-    const resolved = resolveCategory(hit.category, titles);
-    if (!isExistingMatch(resolved.match) || !resolved.category) return null;
-    return {
-      category: resolved.category,
-      reason: typeof hit.reason === 'string' ? hit.reason : '',
-      cachedAt: Number(hit.cachedAt) || 0,
-    };
+    return list.map((bvid) => {
+      if (!bvid || !cache) return null;
+      const hit = cache[bvid];
+      if (!hit || typeof hit.category !== 'string') return null;
+      const resolved = resolveCategory(hit.category, titles);
+      if (!isExistingMatch(resolved.match) || !resolved.category) return null;
+      return {
+        category: resolved.category,
+        reason: typeof hit.reason === 'string' ? hit.reason : '',
+        cachedAt: Number(hit.cachedAt) || 0,
+      };
+    });
   }
 
   async function record(entries, verdicts, titles = []) {
