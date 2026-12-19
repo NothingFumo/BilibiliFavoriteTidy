@@ -3,15 +3,6 @@
 
 import { parseVerdicts } from './verdict-parse.js';
 
-const SPLITTABLE_KINDS = new Set([
-  'transient',
-  'rate-limit',
-  'timeout',
-  'network',
-  'http',
-  'internal',
-]);
-
 function buildPrompt(entries, titles, miscFolderName, miscEnabled) {
   const folderList = titles.map((title) => `- ${title}（现有收藏夹，优先复用）`).join('\n');
   const items = entries.map((entry, index) => ({
@@ -82,7 +73,7 @@ export function createClassifier({ transport, enrichEntries }) {
       return await classifyOnce(entries, titles, config, customPrompt, signal);
     } catch (err) {
       if (entries.length <= 1) throw err;
-      if (err?.kind && !SPLITTABLE_KINDS.has(err.kind)) throw err;
+      if (err?.splittable !== true) throw err;
       const middle = Math.floor(entries.length / 2);
       const [left, right] = await Promise.all([
         classifyAligned(entries.slice(0, middle), titles, config, customPrompt, signal),

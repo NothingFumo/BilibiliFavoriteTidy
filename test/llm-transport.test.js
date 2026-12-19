@@ -44,7 +44,7 @@ test('Base URL 无协议时拒绝', async () => {
   );
 });
 
-test('401 不重试', async () => {
+test('401 不重试也不拆分', async () => {
   let calls = 0;
   const transport = createLlmTransport({
     sleep: async () => {},
@@ -55,9 +55,34 @@ test('401 不重试', async () => {
   });
   await assert.rejects(
     transport.complete(config, messages),
-    (err) => err instanceof LlmError && err.kind === 'auth',
+    (err) => err instanceof LlmError &&
+      err.kind === 'auth' &&
+      err.retryable === false &&
+      err.splittable === false,
   );
   assert.equal(calls, 1);
+});
+
+test('HTTP 400/413 标记为可拆分不可重试，422 不可拆分', async () => {
+  const cases = [
+    [400, { retryable: false, splittable: true }],
+    [413, { retryable: false, splittable: true }],
+    [422, { retryable: false, splittable: false }],
+    [503, { retryable: true, splittable: true }],
+  ];
+  for (const [status, expected] of cases) {
+    const transport = createLlmTransport({
+      retryDelays: [],
+      fetchImpl: async () => ({ ok: false, status, text: async () => 'err', json: async () => ({}) }),
+    });
+    await assert.rejects(
+      transport.complete(config, messages),
+      (err) => err instanceof LlmError &&
+        err.status === status &&
+        err.retryable === expected.retryable &&
+        err.splittable === expected.splittable,
+    );
+  }
 });
 
 test('5xx 按退避重试后成功', async () => {
@@ -105,7 +130,10 @@ test('超时归类为 timeout', async () => {
   });
   await assert.rejects(
     transport.complete(config, messages),
-    (err) => err instanceof LlmError && err.kind === 'timeout',
+    (err) => err instanceof LlmError &&
+      err.kind === 'timeout' &&
+      err.retryable === true &&
+      err.splittable === true,
   );
 });
 

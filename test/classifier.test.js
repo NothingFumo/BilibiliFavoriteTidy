@@ -64,10 +64,10 @@ test('歧义类别归一化为 null', () => {
   assert.deepEqual(verdicts, [{ category: null, reason: '含糊' }]);
 });
 
-test('响应不含 JSON 时抛解析错误', () => {
+test('响应不含 JSON 时抛可拆分的解析错误', () => {
   assert.throws(
     () => parseVerdicts('抱歉，我无法分类', [{ title: 'A' }], ['编程']),
-    /JSON|对象|数组/,
+    (err) => /JSON|对象|数组/.test(err.message) && err.splittable === true,
   );
 });
 
@@ -156,7 +156,7 @@ test('瞬时错误对批量条目二分降级后成功', async () => {
     const prompt = messages[0].content;
     calls.push(prompt);
     if (prompt.includes('共 2 条')) {
-      throw new LlmError('transient', 'LLM HTTP 502');
+      throw new LlmError('transient', 'LLM HTTP 502', { retryable: true, splittable: true });
     }
     return { content: '{"category":"音乐","reason":"降级"}' };
   });
@@ -169,6 +169,42 @@ test('瞬时错误对批量条目二分降级后成功', async () => {
     { category: '音乐', reason: '降级' },
     { category: '音乐', reason: '降级' },
   ]);
+});
+
+test('解析错误对批量条目二分降级后成功', async () => {
+  const calls = [];
+  const classifier = makeClassifier(async (_cfg, messages) => {
+    const prompt = messages[0].content;
+    calls.push(prompt);
+    if (prompt.includes('共 2 条')) return { content: '不是 JSON' };
+    return { content: '{"category":"音乐","reason":"降级"}' };
+  });
+  const verdicts = await classifier.classify(
+    [{ title: 'A' }, { title: 'B' }],
+    ['音乐'],
+  );
+  assert.equal(calls.length, 3);
+  assert.deepEqual(verdicts, [
+    { category: '音乐', reason: '降级' },
+    { category: '音乐', reason: '降级' },
+  ]);
+});
+
+test('不可拆分的 HTTP 错误直接上抛，不拆分重试', async () => {
+  let calls = 0;
+  const classifier = makeClassifier(async () => {
+    calls += 1;
+    throw new LlmError('http', 'LLM HTTP 400: bad request', {
+      status: 400,
+      retryable: false,
+      splittable: false,
+    });
+  });
+  await assert.rejects(
+    classifier.classify([{ title: 'A' }, { title: 'B' }], ['音乐']),
+    (err) => err instanceof LlmError && err.kind === 'http',
+  );
+  assert.equal(calls, 1);
 });
 
 test('鉴权错误直接上抛，不拆分重试', async () => {

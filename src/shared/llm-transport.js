@@ -6,12 +6,13 @@ const DEFAULT_TIMEOUT_MS = 90_000;
 const DEFAULT_RETRY_DELAYS = [3000, 6000];
 
 export class LlmError extends Error {
-  constructor(kind, message, { status, retryable = false } = {}) {
+  constructor(kind, message, { status, retryable = false, splittable = false } = {}) {
     super(message);
     this.name = 'LlmError';
     this.kind = kind;
     this.status = status;
     this.retryable = retryable;
+    this.splittable = splittable;
   }
 }
 
@@ -34,9 +35,11 @@ function httpError(status, body) {
   else if (status === 404) kind = 'not-found';
   else if (status === 429) kind = 'rate-limit';
   else if (RETRYABLE_STATUS.has(status)) kind = 'transient';
+  const retryable = RETRYABLE_STATUS.has(status);
   return new LlmError(kind, `LLM HTTP ${status}: ${detail}`, {
     status,
-    retryable: RETRYABLE_STATUS.has(status),
+    retryable,
+    splittable: retryable || status === 400 || status === 413,
   });
 }
 
@@ -104,10 +107,14 @@ export function createLlmTransport({
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         throw new LlmError('timeout', `LLM 请求超时（${Math.round(requestTimeoutMs / 1000)} 秒无响应）`, {
           retryable: true,
+          splittable: true,
         });
       }
       if (err instanceof TypeError) {
-        throw new LlmError('network', `无法连接 LLM 端点 ${config.llmBaseUrl}`, { retryable: true });
+        throw new LlmError('network', `无法连接 LLM 端点 ${config.llmBaseUrl}`, {
+          retryable: true,
+          splittable: true,
+        });
       }
       throw new LlmError('internal', String(err?.message ?? err));
     }

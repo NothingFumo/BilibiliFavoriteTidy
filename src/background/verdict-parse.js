@@ -3,17 +3,25 @@
 
 import { resolveCategory } from '../shared/categories.js';
 
+export class VerdictParseError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'VerdictParseError';
+    this.splittable = true;
+  }
+}
+
 function parseArray(text) {
   const start = text.indexOf('[');
   const end = text.lastIndexOf(']');
-  if (start === -1 || end <= start) throw new Error(`LLM 响应不含 JSON 数组: ${text.slice(0, 120)}`);
+  if (start === -1 || end <= start) throw new VerdictParseError(`LLM 响应不含 JSON 数组: ${text.slice(0, 120)}`);
   let parsed;
   try {
     parsed = JSON.parse(text.slice(start, end + 1));
   } catch {
-    throw new Error(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(start + 120, end + 1))}`);
+    throw new VerdictParseError(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(start + 120, end + 1))}`);
   }
-  if (!Array.isArray(parsed)) throw new Error('LLM 响应顶层不是数组');
+  if (!Array.isArray(parsed)) throw new VerdictParseError('LLM 响应顶层不是数组');
   return parsed.filter(
     (item) =>
       item &&
@@ -26,15 +34,15 @@ function parseArray(text) {
 function parseObject(text) {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error(`LLM 响应不含 JSON 对象: ${text.slice(0, 120)}`);
+  if (start === -1 || end <= start) throw new VerdictParseError(`LLM 响应不含 JSON 对象: ${text.slice(0, 120)}`);
   let parsed;
   try {
     parsed = JSON.parse(text.slice(start, end + 1));
   } catch {
-    throw new Error(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(120, end + 1 - start))}`);
+    throw new VerdictParseError(`LLM 响应 JSON 解析失败: ${text.slice(start, Math.min(120, end + 1 - start))}`);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('LLM 响应顶层不是对象');
+    throw new VerdictParseError('LLM 响应顶层不是对象');
   }
   return [parsed];
 }
