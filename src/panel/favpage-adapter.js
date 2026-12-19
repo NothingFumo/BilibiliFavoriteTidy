@@ -1,6 +1,8 @@
 // 收藏页适配器（面板侧）：承载标签页定位、注入重试、页面恢复、条目身份与移动确认。
 // 内容脚本只做单文档快照与点击；轮次模块只看到 5 个方法。
 
+import { createEntryIdentity } from './entry-identity.js';
+
 const FAVLIST_URL = 'https://space.bilibili.com/*/favlist*';
 const SPACE_URL = 'https://space.bilibili.com/*';
 const CONTENT_FILE = 'src/content/favpage.js';
@@ -43,30 +45,7 @@ export function createChromeFavlistPage({
   let tabId = null;
   let source = null;
   let baseline = null;
-  let bvidByIdentity = new Map();
-  let keyByIdentity = new Map();
-
-  function resetIdentity() {
-    bvidByIdentity = new Map();
-    keyByIdentity = new Map();
-  }
-
-  function identityOf(item) {
-    return `${item.title}\u0000${item.up ?? ''}`;
-  }
-
-  // 同一会话内 key 恒定：首次签发后不再因 bvid 抖动而翻转。
-  function keyOf(item) {
-    const identity = identityOf(item);
-    if (item.bvid) bvidByIdentity.set(identity, item.bvid);
-    let key = keyByIdentity.get(identity);
-    if (!key) {
-      const bvid = item.bvid ?? bvidByIdentity.get(identity);
-      key = bvid && String(bvid).startsWith('BV') ? bvid : `t:${identity}`;
-      keyByIdentity.set(identity, key);
-    }
-    return key;
-  }
+  const identity = createEntryIdentity();
 
   async function findTab() {
     let list = await tabs.query({ url: FAVLIST_URL });
@@ -147,7 +126,7 @@ export function createChromeFavlistPage({
   }
 
   function toEntries(state) {
-    return state.items.map((item) => ({ ...item, key: keyOf(item) }));
+    return state.items.map((item) => ({ ...item, key: identity.keyOf(item) }));
   }
 
   async function snapshot() {
@@ -225,7 +204,7 @@ export function createChromeFavlistPage({
       title: sourceRef?.title ?? '',
     };
     baseline = null;
-    resetIdentity();
+    identity.reset();
 
     await ensureAlive();
     let pong = await ping();

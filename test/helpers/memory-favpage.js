@@ -1,5 +1,7 @@
 // 内存收藏页：与生产适配器同形，供轮次测试驱动，不碰 chrome 与 DOM。
 
+import { createEntryIdentity } from '../../src/panel/entry-identity.js';
+
 export function createMemoryFavlistPage({
   pages = [[]],
   folders = [],
@@ -10,8 +12,9 @@ export function createMemoryFavlistPage({
   let pageIndex = 0;
   let failures = moveFailures;
   const calls = [];
+  const identity = createEntryIdentity();
 
-  const keyOf = (entry) => entry.key ?? entry.bvid ?? `t:${entry.title}`;
+  const keyOf = (entry) => entry.key ?? identity.keyOf(entry);
 
   return {
     calls,
@@ -20,6 +23,7 @@ export function createMemoryFavlistPage({
       calls.push(['open', source]);
       if (openError) throw openError;
       pageIndex = 0;
+      identity.reset();
     },
     async snapshot() {
       const list = pages[pageIndex] ?? [];
