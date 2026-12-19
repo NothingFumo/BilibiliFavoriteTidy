@@ -24,6 +24,7 @@ const verdictService = createVerdictService({ store: verdictStore, classifier })
 
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
 const TABS_METHODS = new Set(['query', 'sendMessage', 'get', 'update', 'executeScript']);
+const classifyControllers = new Map();
 let creatingOffscreen = null;
 
 async function ensureTidyHost() {
@@ -57,13 +58,27 @@ const handlers = {
   },
   classify: async (msg) => {
     const titles = Array.isArray(msg.titles) ? msg.titles : [];
-    const config = await loadConfig();
-    const fingerprint = verdictFingerprint(config, msg.customPrompt ?? '');
-    const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
-      customPrompt: msg.customPrompt,
-      fingerprint,
-    });
-    return { ok: true, verdicts, warnings };
+    const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
+    const controller = new AbortController();
+    if (requestId) classifyControllers.set(requestId, controller);
+    try {
+      const config = await loadConfig();
+      const fingerprint = verdictFingerprint(config, msg.customPrompt ?? '');
+      const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
+        customPrompt: msg.customPrompt,
+        fingerprint,
+        signal: controller.signal,
+      });
+      return { ok: true, verdicts, warnings };
+    } finally {
+      if (requestId) classifyControllers.delete(requestId);
+    }
+  },
+  cancelClassify: async (msg) => {
+    const controller = classifyControllers.get(msg?.requestId);
+    if (!controller) return { ok: true, cancelled: false };
+    controller.abort();
+    return { ok: true, cancelled: true };
   },
   ensureTidyHost: async () => {
     await ensureTidyHost();

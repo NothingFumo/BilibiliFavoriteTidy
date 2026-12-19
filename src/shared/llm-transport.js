@@ -46,6 +46,23 @@ export function createLlmTransport({
   retryDelays = DEFAULT_RETRY_DELAYS,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
+  function waitWithSignal(ms, signal) {
+    if (!signal) return sleep(ms);
+    if (signal.aborted) return Promise.reject(new LlmError('aborted', '已中止'));
+    return new Promise((resolve, reject) => {
+      let timer;
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new LlmError('aborted', '已中止'));
+      };
+      timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   async function once(config, messages, { signal, timeoutMs: requestTimeoutMs = timeoutMs } = {}) {
     const missing = missingConfig(config);
     if (missing.length) {
@@ -118,7 +135,8 @@ export function createLlmTransport({
   async function complete(config, messages, options = {}) {
     let lastError;
     for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
-      if (attempt > 0) await sleep(retryDelays[attempt - 1]);
+      if (options.signal?.aborted) throw new LlmError('aborted', '已中止');
+      if (attempt > 0) await waitWithSignal(retryDelays[attempt - 1], options.signal);
       try {
         return await once(config, messages, options);
       } catch (err) {

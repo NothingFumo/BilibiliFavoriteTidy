@@ -89,6 +89,30 @@ test('prompt 接收页面信号字段与秒制时长', async () => {
   assert.match(sentPrompt, /"时长秒":754/);
 });
 
+test('分类 signal 透传给 enrichEntries 与传输层', async () => {
+  const controller = new AbortController();
+  let enrichSignal;
+  let transportSignal;
+  const classifier = createClassifier({
+    transport: {
+      complete: async (_cfg, _messages, options) => {
+        transportSignal = options.signal;
+        return { content: '{"category":"编程","reason":"x"}' };
+      },
+    },
+    loadConfig: async () => config,
+    enrichEntries: async (entries, { signal } = {}) => {
+      enrichSignal = signal;
+      return entries;
+    },
+  });
+  await classifier.classify([{ title: 'A', bvid: 'BV1' }], ['编程'], {
+    signal: controller.signal,
+  });
+  assert.equal(enrichSignal, controller.signal);
+  assert.equal(transportSignal, controller.signal);
+});
+
 test('分类器把 enrichEntries 的降级告警透传给 onWarning', async () => {
   const warnings = [];
   const classifier = createClassifier({

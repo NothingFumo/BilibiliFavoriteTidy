@@ -16,13 +16,29 @@ async function readFolders() {
   return response.folders;
 }
 
+const activeClassifies = new Set();
+let nextClassifyId = 0;
+
 async function classify(entries, titles, { customPrompt } = {}) {
-  const response = await send({ type: 'classify', entries, titles, customPrompt });
-  if (!response?.ok) throw new Error(response?.error ?? '分类失败');
-  return {
-    verdicts: response.verdicts ?? [],
-    warnings: Array.isArray(response.warnings) ? response.warnings : [],
-  };
+  nextClassifyId += 1;
+  const requestId = `classify-${Date.now()}-${nextClassifyId}`;
+  activeClassifies.add(requestId);
+  try {
+    const response = await send({ type: 'classify', entries, titles, customPrompt, requestId });
+    if (!response?.ok) throw new Error(response?.error ?? '分类失败');
+    return {
+      verdicts: response.verdicts ?? [],
+      warnings: Array.isArray(response.warnings) ? response.warnings : [],
+    };
+  } finally {
+    activeClassifies.delete(requestId);
+  }
+}
+
+function cancelActiveClassifies() {
+  for (const requestId of activeClassifies) {
+    Promise.resolve(send({ type: 'cancelClassify', requestId })).catch(() => {});
+  }
 }
 
 function createRunner({ onEvent }) {
@@ -52,6 +68,7 @@ const CONTROL_TYPES = new Set([
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!CONTROL_TYPES.has(msg?.type)) return false;
+  if (msg.type === 'TIDY_ABORT') cancelActiveClassifies();
   Promise.resolve(host.handleMessage(msg))
     .then(sendResponse)
     .catch((err) => sendResponse({ ok: false, error: String(err?.message ?? err) }));

@@ -121,11 +121,15 @@ export function createTidyRunner({
           });
         }
       } catch (err) {
-        warnings.push({ code: 'classify-failed', message: String(err?.message ?? err) });
-        verdicts = slice.map(() => ({
-          category: null,
-          reason: `分类失败：${err?.message ?? err}`,
-        }));
+        if (control.aborted) {
+          verdicts = slice.map(() => ({ category: null, reason: '已中止' }));
+        } else {
+          warnings.push({ code: 'classify-failed', message: String(err?.message ?? err) });
+          verdicts = slice.map(() => ({
+            category: null,
+            reason: `分类失败：${err?.message ?? err}`,
+          }));
+        }
       }
 
       const results = [];

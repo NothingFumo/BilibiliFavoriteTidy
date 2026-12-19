@@ -22,7 +22,7 @@ export function createVerdictService({ store, classifier }) {
   async function classify(
     entries,
     titles,
-    { customPrompt = '', fingerprint = '', onWarning } = {},
+    { customPrompt = '', fingerprint = '', signal, onWarning } = {},
   ) {
     if (!Array.isArray(entries) || entries.length === 0) {
       return { verdicts: [], warnings: [] };
@@ -55,6 +55,7 @@ export function createVerdictService({ store, classifier }) {
         titles,
         {
           customPrompt,
+          signal,
           onWarning: (warning) => {
             warnings.push(warning);
             onWarning?.(warning);

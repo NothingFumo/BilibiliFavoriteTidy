@@ -193,6 +193,26 @@ test('空条目直接返回空结果', async () => {
   assert.equal(touched, false);
 });
 
+test('分类请求的 signal 透传给分类器', async () => {
+  const controller = new AbortController();
+  let received;
+  const store = {
+    async lookup() {
+      return [null];
+    },
+    async record() {},
+  };
+  const classifier = {
+    async classify(entries, _titles, { signal }) {
+      received = signal;
+      return entries.map(() => ({ category: '编程', reason: 'x' }));
+    },
+  };
+  const service = createVerdictService({ store, classifier });
+  await service.classify([{ bvid: 'BV1' }], ['编程'], { signal: controller.signal });
+  assert.equal(received, controller.signal);
+});
+
 test('分类器上报的详情降级告警进入返回值并透传给调用方', async () => {
   const forwarded = [];
   const store = {

@@ -81,6 +81,32 @@ test('新类别自动建夹后移动', async () => {
   assert.deepEqual(page.calls.find(([kind]) => kind === 'move'), ['move', 'BV1', '纪录片']);
 });
 
+test('中止时分类请求被取消且不计 classify-failed 告警', async () => {
+  let classifyStarted;
+  let rejectClassify;
+  const started = new Promise((resolve) => {
+    classifyStarted = resolve;
+  });
+  const { runner } = setup({
+    pages: [[{ title: 'A', bvid: 'BV1', up: 'U1' }]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    classify: () => new Promise((_resolve, reject) => {
+      rejectClassify = reject;
+      classifyStarted();
+    }),
+  });
+
+  const handle = runner.start({ source: { id: 1, title: '源夹' } });
+  await started;
+  handle.abort();
+  rejectClassify(Object.assign(new Error('已中止'), { name: 'AbortError' }));
+  const result = await handle.done;
+
+  assert.equal(result.status, 'aborted');
+  assert.equal(result.counts.moved, 0);
+  assert.equal(result.warnings.some((warning) => warning.code === 'classify-failed'), false);
+});
+
 test('中止返回已处理部分且不抛异常', async () => {
   let handle;
   let calls = 0;

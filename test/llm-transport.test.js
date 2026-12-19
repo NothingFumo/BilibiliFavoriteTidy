@@ -109,6 +109,26 @@ test('超时归类为 timeout', async () => {
   );
 });
 
+test('重试等待期间外部中止立即结束', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const transport = createLlmTransport({
+    retryDelays: [5000],
+    fetchImpl: async () => {
+      calls += 1;
+      return { ok: false, status: 503, text: async () => 'busy' };
+    },
+  });
+  setTimeout(() => controller.abort(), 10);
+  const started = Date.now();
+  await assert.rejects(
+    transport.complete(config, messages, { signal: controller.signal }),
+    (err) => err instanceof LlmError && err.kind === 'aborted',
+  );
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 1000);
+});
+
 test('外部中止归类为 aborted 且不再重试', async () => {
   const controller = new AbortController();
   let calls = 0;
