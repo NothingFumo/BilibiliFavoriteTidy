@@ -59,6 +59,23 @@ test('新类别不写入缓存', async () => {
   assert.deepEqual(await store.lookup(['BV2'], ['编程']), [null]);
 });
 
+test('无指纹旧缓存条目视为未命中', async () => {
+  const storage = memoryStorage({
+    verdictCache: { BV1: { category: '编程', reason: '旧缓存', cachedAt: 1 } },
+  });
+  const store = createVerdictStore({ storage, resolveCategory });
+  assert.deepEqual(await store.lookup(['BV1'], ['编程'], 'fp'), [null]);
+});
+
+test('指纹不匹配视为未命中，匹配时命中', async () => {
+  const storage = memoryStorage();
+  const store = createVerdictStore({ storage, resolveCategory });
+  await store.record([{ bvid: 'BV1' }], [{ category: '编程', reason: 'a' }], ['编程'], 'fp-a');
+  assert.deepEqual(await store.lookup(['BV1'], ['编程'], 'fp-b'), [null]);
+  const [hit] = await store.lookup(['BV1'], ['编程'], 'fp-a');
+  assert.equal(hit.category, '编程');
+});
+
 test('收藏夹被删除后旧缓存不会命中', async () => {
   const storage = memoryStorage();
   const store = createVerdictStore({ storage, resolveCategory });

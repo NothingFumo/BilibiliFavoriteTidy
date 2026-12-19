@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVerdictService } from '../src/background/verdict-service.js';
+import { createVerdictService, verdictFingerprint } from '../src/background/verdict-service.js';
 import { createVerdictStore } from '../src/shared/verdict-store.js';
 import { resolveCategory } from '../src/shared/categories.js';
 
@@ -27,14 +27,18 @@ test('第二次分类命中缓存，不再调用分类器并标记来源', async
   };
   const service = createVerdictService({ store, classifier });
 
-  const first = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程']);
+  const first = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程'], {
+    fingerprint: 'fp1',
+  });
   assert.deepEqual(first, {
     verdicts: [{ category: '编程', reason: '教程' }],
     warnings: [],
   });
   assert.equal(calls, 1);
 
-  const second = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程']);
+  const second = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程'], {
+    fingerprint: 'fp1',
+  });
   assert.equal(calls, 1);
   assert.deepEqual(second, {
     verdicts: [{ category: '编程', reason: '教程（缓存）' }],
@@ -42,17 +46,54 @@ test('第二次分类命中缓存，不再调用分类器并标记来源', async
   });
 });
 
+test('指纹变化时旧缓存不命中，重新分类并覆盖记录', async () => {
+  const store = createVerdictStore({ storage: memoryStorage(), resolveCategory });
+  let calls = 0;
+  const classifier = {
+    async classify(entries) {
+      calls += 1;
+      return entries.map(() => ({ category: '编程', reason: `模型${calls}` }));
+    },
+  };
+  const service = createVerdictService({ store, classifier });
+
+  await service.classify([{ bvid: 'BV1' }], ['编程'], { fingerprint: 'fp-a' });
+  const changed = await service.classify([{ bvid: 'BV1' }], ['编程'], { fingerprint: 'fp-b' });
+  assert.equal(calls, 2);
+  assert.deepEqual(changed.verdicts, [{ category: '编程', reason: '模型2' }]);
+
+  const hitAgain = await service.classify([{ bvid: 'BV1' }], ['编程'], { fingerprint: 'fp-b' });
+  assert.equal(calls, 2);
+  assert.deepEqual(hitAgain.verdicts, [{ category: '编程', reason: '模型2（缓存）' }]);
+});
+
+test('缓存指纹对端点、模型与提示词变化敏感', () => {
+  const base = { llmBaseUrl: 'https://llm.example/v1', llmModel: 'm1' };
+  assert.equal(verdictFingerprint(base, '规则'), verdictFingerprint({ ...base }, '规则'));
+  assert.notEqual(verdictFingerprint(base, '规则'), verdictFingerprint(base, '规则2'));
+  assert.notEqual(
+    verdictFingerprint(base, '规则'),
+    verdictFingerprint({ ...base, llmModel: 'm2' }, '规则'),
+  );
+  assert.notEqual(
+    verdictFingerprint(base, '规则'),
+    verdictFingerprint({ ...base, llmBaseUrl: 'https://other.example/v1' }, '规则'),
+  );
+});
+
 test('只把未命中条目交给分类器，并按下标合并结果、记录新判定', async () => {
   const classified = [];
   const recorded = [];
+  const lookups = [];
   const store = {
-    async lookup(bvids) {
+    async lookup(bvids, _titles, fingerprint) {
+      lookups.push(fingerprint);
       return bvids.map((bvid) => (bvid === 'BV1'
         ? { category: '音乐', reason: '同歌手' }
         : null));
     },
-    async record(entries, verdicts, titles) {
-      recorded.push({ entries, verdicts, titles });
+    async record(entries, verdicts, titles, fingerprint) {
+      recorded.push({ entries, verdicts, titles, fingerprint });
     },
   };
   const classifier = {
@@ -71,7 +112,7 @@ test('只把未命中条目交给分类器，并按下标合并结果、记录�
   const result = await service.classify(
     [{ bvid: 'BV1' }, { bvid: 'BV2' }],
     ['音乐', '编程'],
-    { customPrompt: '优先按 UP 主' },
+    { customPrompt: '优先按 UP 主', fingerprint: 'fp-x' },
   );
 
   assert.deepEqual(result.verdicts, [
@@ -85,10 +126,12 @@ test('只把未命中条目交给分类器，并按下标合并结果、记录�
     customPrompt: '优先按 UP 主',
     hasOnWarning: true,
   }]);
+  assert.deepEqual(lookups, ['fp-x']);
   assert.deepEqual(recorded, [{
     entries: [{ bvid: 'BV2' }],
     verdicts: [{ category: '编程', reason: '教程' }],
     titles: ['音乐', '编程'],
+    fingerprint: 'fp-x',
   }]);
 });
 

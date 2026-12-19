@@ -7,7 +7,7 @@ import { loadConfig } from '../shared/config.js';
 import { createLlmTransport } from '../shared/llm-transport.js';
 import { createVerdictStore } from '../shared/verdict-store.js';
 import { resolveCategory } from '../shared/categories.js';
-import { createVerdictService } from './verdict-service.js';
+import { createVerdictService, verdictFingerprint } from './verdict-service.js';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
@@ -57,8 +57,11 @@ const handlers = {
   },
   classify: async (msg) => {
     const titles = Array.isArray(msg.titles) ? msg.titles : [];
+    const config = await loadConfig();
+    const fingerprint = verdictFingerprint(config, msg.customPrompt ?? '');
     const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
       customPrompt: msg.customPrompt,
+      fingerprint,
     });
     return { ok: true, verdicts, warnings };
   },
