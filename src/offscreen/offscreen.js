@@ -3,6 +3,11 @@
 import { createChromeFavlistPage } from '../panel/favpage-adapter.js';
 import { createFolderCatalog } from '../panel/catalog.js';
 import { createTidyRunner } from '../panel/tidy-run.js';
+import {
+  buildListFoldersMessage,
+  createClassifyRequester,
+  createHostRouter,
+} from '../shared/extension-protocol.js';
 import { createTidyHost } from './tidy-host.js';
 import { createTabsBridge } from './tabs-bridge.js';
 
@@ -11,35 +16,12 @@ function send(message) {
 }
 
 async function readFolders() {
-  const response = await send({ type: 'listFolders' });
+  const response = await send(buildListFoldersMessage());
   if (!response?.ok) throw new Error(response?.error ?? '加载收藏夹失败');
   return response.folders;
 }
 
-const activeClassifies = new Set();
-let nextClassifyId = 0;
-
-async function classify(entries, titles, { customPrompt } = {}) {
-  nextClassifyId += 1;
-  const requestId = `classify-${Date.now()}-${nextClassifyId}`;
-  activeClassifies.add(requestId);
-  try {
-    const response = await send({ type: 'classify', entries, titles, customPrompt, requestId });
-    if (!response?.ok) throw new Error(response?.error ?? '分类失败');
-    return {
-      verdicts: response.verdicts ?? [],
-      warnings: Array.isArray(response.warnings) ? response.warnings : [],
-    };
-  } finally {
-    activeClassifies.delete(requestId);
-  }
-}
-
-function cancelActiveClassifies() {
-  for (const requestId of activeClassifies) {
-    Promise.resolve(send({ type: 'cancelClassify', requestId })).catch(() => {});
-  }
-}
+const classifyRequester = createClassifyRequester({ send });
 
 function createRunner({ onEvent }) {
   const { tabs, scripting } = createTabsBridge(send);
@@ -48,7 +30,7 @@ function createRunner({ onEvent }) {
     readFolders,
     createFolder: (title) => page.createFolder(title),
   });
-  return createTidyRunner({ page, catalog, classify, onEvent });
+  return createTidyRunner({ page, catalog, classify: classifyRequester.classify, onEvent });
 }
 
 const host = createTidyHost({
@@ -57,19 +39,13 @@ const host = createTidyHost({
     Promise.resolve(send(message)).catch(() => {});
   },
 });
-
-const CONTROL_TYPES = new Set([
-  'TIDY_START',
-  'TIDY_ATTACH',
-  'TIDY_PAUSE',
-  'TIDY_RESUME',
-  'TIDY_ABORT',
-]);
+const hostRouter = createHostRouter(host, {
+  onAbort: () => classifyRequester.cancelAll(),
+});
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (!CONTROL_TYPES.has(msg?.type)) return false;
-  if (msg.type === 'TIDY_ABORT') cancelActiveClassifies();
-  Promise.resolve(host.handleMessage(msg))
+  if (!hostRouter.handles(msg)) return false;
+  Promise.resolve(hostRouter.dispatch(msg))
     .then(sendResponse)
     .catch((err) => sendResponse({ ok: false, error: String(err?.message ?? err) }));
   return true;

@@ -2,18 +2,19 @@
 // 侧边栏只作视图与控制器；轮次的生命周期归 offscreen 宿主。
 
 import { loadConfig } from '../shared/config.js';
+import {
+  buildEnsureHostMessage,
+  buildHostControl,
+  parseHostFrame,
+} from '../shared/extension-protocol.js';
 
 async function ensureHost() {
-  const response = await chrome.runtime.sendMessage({ type: 'ensureTidyHost' });
+  const response = await chrome.runtime.sendMessage(buildEnsureHostMessage());
   if (!response?.ok) throw new Error(response?.error ?? '整理宿主启动失败');
 }
 
 function sendToHost(message) {
   return chrome.runtime.sendMessage(message);
-}
-
-function isHostMessage(msg) {
-  return msg?.type === 'TIDY_HOST_MESSAGE' && typeof msg.seq === 'number';
 }
 
 export async function connectTidyHost({ onMessage, onState = () => {} }) {
@@ -22,13 +23,14 @@ export async function connectTidyHost({ onMessage, onState = () => {} }) {
   let pending = [];
 
   function receive(message) {
-    if (!isHostMessage(message) || message.seq <= lastSeq) return;
-    lastSeq = message.seq;
+    const frame = parseHostFrame(message);
+    if (!frame || frame.seq <= lastSeq) return;
+    lastSeq = frame.seq;
     onMessage(message);
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (!isHostMessage(msg)) return false;
+    if (!parseHostFrame(msg)) return false;
     if (!attached) {
       pending.push(msg);
       return false;
@@ -38,7 +40,7 @@ export async function connectTidyHost({ onMessage, onState = () => {} }) {
   });
 
   await ensureHost();
-  const snapshot = await sendToHost({ type: 'TIDY_ATTACH' });
+  const snapshot = await sendToHost(buildHostControl('attach'));
   if (!snapshot || typeof snapshot !== 'object') throw new Error('整理宿主未响应');
 
   for (const message of snapshot.messages ?? []) receive(message);
@@ -53,17 +55,18 @@ export async function connectTidyHost({ onMessage, onState = () => {} }) {
   return {
     async start({ source, customPrompt = '' }) {
       const config = await loadConfig();
-      const response = await sendToHost({
-        type: 'TIDY_START',
-        source,
-        batchSize: config.batchSize,
-        customPrompt,
-      });
+      const response = await sendToHost(
+        buildHostControl('start', {
+          source,
+          batchSize: config.batchSize,
+          customPrompt,
+        }),
+      );
       if (!response?.ok) throw new Error(response?.error ?? '启动整理失败');
       return response;
     },
-    pause: () => sendToHost({ type: 'TIDY_PAUSE' }),
-    resume: () => sendToHost({ type: 'TIDY_RESUME' }),
-    abort: () => sendToHost({ type: 'TIDY_ABORT' }),
+    pause: () => sendToHost(buildHostControl('pause')),
+    resume: () => sendToHost(buildHostControl('resume')),
+    abort: () => sendToHost(buildHostControl('abort')),
   };
 }

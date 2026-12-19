@@ -1,5 +1,7 @@
 // 轮次宿主：管理唯一一轮整理的生命周期、带序号消息缓冲与重连快照。
-// 不接触 chrome.*；runner 工厂与消息广播由调用方注入。
+// 不接触 chrome.*；runner 工厂与消息广播由调用方注入；消息帧由共享协议构造。
+
+import { buildHostFrame } from '../shared/extension-protocol.js';
 
 export function createTidyHost({ createRunner, broadcast = () => {} }) {
   let running = false;
@@ -10,10 +12,10 @@ export function createTidyHost({ createRunner, broadcast = () => {} }) {
 
   function publish(kind, payload) {
     seq += 1;
-    const message = { seq, kind, payload };
+    const message = buildHostFrame(seq, kind, payload);
     buffer.push(message);
     try {
-      broadcast({ type: 'TIDY_HOST_MESSAGE', ...message });
+      broadcast(message);
     } catch {
       // 广播失败不中断轮次
     }
@@ -21,7 +23,6 @@ export function createTidyHost({ createRunner, broadcast = () => {} }) {
 
   async function start({ source, batchSize, customPrompt = '' } = {}) {
     if (running) return { ok: false, error: '已有一轮整理在进行中' };
-    if (!source || typeof source !== 'object') return { ok: false, error: '缺少源夹信息' };
 
     running = true;
     paused = false;
@@ -85,22 +86,5 @@ export function createTidyHost({ createRunner, broadcast = () => {} }) {
     return { ok: true };
   }
 
-  async function handleMessage(msg) {
-    switch (msg?.type) {
-      case 'TIDY_START':
-        return start(msg);
-      case 'TIDY_ATTACH':
-        return attach();
-      case 'TIDY_PAUSE':
-        return pause();
-      case 'TIDY_RESUME':
-        return resume();
-      case 'TIDY_ABORT':
-        return abort();
-      default:
-        return undefined;
-    }
-  }
-
-  return { handleMessage };
+  return { start, attach, pause, resume, abort };
 }

@@ -8,6 +8,11 @@ import { createLlmTransport } from '../shared/llm-transport.js';
 import { createVerdictStore } from '../shared/verdict-store.js';
 import { resolveCategory } from '../shared/categories.js';
 import { createVerdictService } from './verdict-service.js';
+import {
+  createBackgroundRouter,
+  createClassifyResponder,
+  parsePageBridgeMessage,
+} from '../shared/extension-protocol.js';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
@@ -21,10 +26,9 @@ const verdictStore = createVerdictStore({
   warn: (message) => console.warn(message),
 });
 const verdictService = createVerdictService({ store: verdictStore, classifier, loadConfig });
+const classifyResponder = createClassifyResponder({ classify: verdictService.classify });
 
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
-const TABS_METHODS = new Set(['query', 'sendMessage', 'get', 'update', 'executeScript']);
-const classifyControllers = new Map();
 let creatingOffscreen = null;
 
 async function ensureTidyHost() {
@@ -51,52 +55,28 @@ async function ensureTidyHost() {
   }
 }
 
-const handlers = {
+const router = createBackgroundRouter({
   listFolders: async () => {
     const { mid, folders } = await readAccount();
     return { ok: true, mid, folders };
   },
-  classify: async (msg) => {
-    const titles = Array.isArray(msg.titles) ? msg.titles : [];
-    const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
-    const controller = new AbortController();
-    if (requestId) classifyControllers.set(requestId, controller);
-    try {
-      const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
-        customPrompt: msg.customPrompt,
-        signal: controller.signal,
-      });
-      return { ok: true, verdicts, warnings };
-    } finally {
-      if (requestId) classifyControllers.delete(requestId);
-    }
-  },
-  cancelClassify: async (msg) => {
-    const controller = classifyControllers.get(msg?.requestId);
-    if (!controller) return { ok: true, cancelled: false };
-    controller.abort();
-    return { ok: true, cancelled: true };
-  },
-  ensureTidyHost: async () => {
+  ensureHost: async () => {
     await ensureTidyHost();
     return { ok: true };
   },
+  classify: classifyResponder.handleClassify,
+  cancelClassify: classifyResponder.handleCancel,
   tabsCall: async (msg) => {
-    const method = String(msg?.method ?? '');
-    if (!TABS_METHODS.has(method)) {
-      throw new Error(`未知页面桥方法：${method}`);
-    }
-    const args = Array.isArray(msg.args) ? msg.args : [];
-    const target = method === 'executeScript' ? chrome.scripting : chrome.tabs;
-    const result = await target[method](...args);
+    const request = parsePageBridgeMessage(msg);
+    const target = request.target === 'scripting' ? chrome.scripting : chrome.tabs;
+    const result = await target[request.method](...request.args);
     return { ok: true, result };
   },
-};
+});
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  const handler = handlers[msg?.type];
-  if (!handler) return false;
-  Promise.resolve(handler(msg))
+  if (!router.handles(msg)) return false;
+  Promise.resolve(router.dispatch(msg))
     .catch((err) => ({ ok: false, error: String(err?.message ?? err) }))
     .then(sendResponse);
   return true;

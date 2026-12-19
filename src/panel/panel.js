@@ -1,6 +1,7 @@
 import { connectTidyHost } from './tidy-host.js';
 import { createPanelModel, formatDuration } from './panel-model.js';
 import { loadConfig, saveConfig } from '../shared/config.js';
+import { buildListFoldersMessage } from '../shared/extension-protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const model = createPanelModel();
@@ -193,7 +194,7 @@ function clearLog() {
 async function loadFolders() {
   $('folders').textContent = '加载收藏夹中…';
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'listFolders' });
+    const response = await chrome.runtime.sendMessage(buildListFoldersMessage());
     if (!response?.ok) throw new Error(response?.error ?? '加载收藏夹失败');
     model.loadFolders(response.folders ?? []);
     renderAll();
