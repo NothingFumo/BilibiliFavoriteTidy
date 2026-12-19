@@ -11,8 +11,9 @@ function setup({
   classify,
   moveFailures = 0,
   openError = null,
+  limitTitles = [],
 } = {}) {
-  const page = createMemoryFavlistPage({ pages, folders, moveFailures, openError });
+  const page = createMemoryFavlistPage({ pages, folders, moveFailures, openError, limitTitles });
   const catalog = createFolderCatalog({
     readFolders: async () => folders,
     createFolder: (title) => page.createFolder(title),
@@ -148,4 +149,37 @@ test('打开收藏页失败时 done 拒绝', async () => {
   });
   const handle = runner.start({ source: { id: 1, title: '源夹' } });
   await assert.rejects(handle.done, /未找到收藏夹页面/);
+});
+
+test('收藏夹上限时留原地并只告警一次，现有夹继续移动', async () => {
+  const categories = {
+    BV1: { category: '纪录片', reason: '新类别' },
+    BV2: { category: '音乐', reason: '现有' },
+    BV3: { category: '科普', reason: '新类别' },
+  };
+  const { page, runner } = setup({
+    pages: [[
+      { title: 'A', bvid: 'BV1', up: 'U1' },
+      { title: 'B', bvid: 'BV2', up: 'U2' },
+      { title: 'C', bvid: 'BV3', up: 'U3' },
+    ]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    limitTitles: ['纪录片'],
+    classify: async (entries) => entries.map((entry) => categories[entry.bvid]),
+  });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.counts.moved, 1);
+  assert.equal(result.counts.skipped, 2);
+  assert.equal(result.warnings.filter((warning) => warning.code === 'folder-limit').length, 1);
+  assert.deepEqual(
+    page.calls.filter(([kind]) => kind === 'createFolder'),
+    [['createFolder', '纪录片']],
+  );
+  assert.deepEqual(
+    page.calls.filter(([kind]) => kind === 'move'),
+    [['move', 'BV2', '音乐']],
+  );
 });

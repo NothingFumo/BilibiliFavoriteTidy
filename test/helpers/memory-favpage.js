@@ -52,10 +52,14 @@ export function createMemoryFavlistPage({
     },
     async createFolder(title) {
       calls.push(['createFolder', title]);
-      if (limitTitles.includes(title)) return 'limit';
-      if (folders.some((folder) => folder.title === title)) return 'exists';
+      if (limitTitles.includes(title)) {
+        const err = new Error(`收藏夹数量已达上限，无法新建「${title}」`);
+        err.code = 'limit';
+        throw err;
+      }
+      if (folders.some((folder) => folder.title === title)) return { created: false };
       folders.push({ title, media_count: 0 });
-      return 'created';
+      return { created: true };
     },
   };
 }

@@ -56,6 +56,7 @@ export function createTidyRunner({
     const createdFolders = [];
     const warnings = [];
     const seen = new Set();
+    let folderLimitWarned = false;
 
     function record(entry, outcome, extra = {}) {
       if (outcome === 'moved') counts.moved += 1;
@@ -157,8 +158,17 @@ export function createTidyRunner({
         try {
           target = await catalog.resolve(verdict.category);
         } catch (err) {
-          const soft = err?.kind === 'ambiguous' || err?.kind === 'exhausted' || err?.kind === 'empty';
+          const soft =
+            err?.kind === 'ambiguous' ||
+            err?.kind === 'exhausted' ||
+            err?.kind === 'empty' ||
+            err?.kind === 'limit';
           if (soft) {
+            if (err.kind === 'limit' && !folderLimitWarned) {
+              folderLimitWarned = true;
+              warnings.push({ code: 'folder-limit', message: err.message });
+              emit({ type: 'log', level: 'fail', text: `⚠ ${err.message}` });
+            }
             record(entry, 'skipped', { reason: err.message });
           } else {
             warnings.push({ code: 'target-failed', message: String(err?.message ?? err) });

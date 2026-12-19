@@ -2,22 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFolderCatalog } from '../src/panel/catalog.js';
 
-function setup({ folders = [], createResult = 'created', limit = 1000, limitFor = [] } = {}) {
+function setup({ folders = [], limit = 1000, limitFor = [], limitAll = false, failFor = [] } = {}) {
   const created = [];
-  let current = folders.map((f) => ({ ...f }));
+  let current = folders.map((folder) => ({ ...folder }));
   const catalog = createFolderCatalog({
-    readFolders: async () => current.map((f) => ({ ...f })),
+    readFolders: async () => current.map((folder) => ({ ...folder })),
     createFolder: async (title) => {
       created.push(title);
-      if (limitFor.includes(title)) return 'limit';
-      if (createResult === 'limit') return 'limit';
-      if (createResult === 'failed') return 'failed';
+      if (limitAll || limitFor.includes(title)) {
+        const err = new Error(`收藏夹数量已达上限，无法新建「${title}」`);
+        err.code = 'limit';
+        throw err;
+      }
+      if (failFor.includes(title)) throw new Error('未找到新建收藏夹入口');
+      if (current.some((folder) => folder.title === title)) return { created: false };
       current.push({ title, media_count: 0 });
-      return 'created';
+      return { created: true };
     },
     limit,
   });
-  return { catalog, created, folders: () => current };
+  return { catalog, created };
 }
 
 test('已有且未满的类别直接复用', async () => {
@@ -65,12 +69,11 @@ test('已有序号夹未满时优先复用', async () => {
   assert.deepEqual(created, []);
 });
 
-test('新建基础夹撞上限时改用序号夹', async () => {
+test('新建基础夹撞上限时直接失败，不再尝试序号夹', async () => {
   const { catalog, created } = setup({ folders: [], limitFor: ['纪录片'] });
   await catalog.refresh();
-  const target = await catalog.resolve('纪录片');
-  assert.equal(target.title, '纪录片·1');
-  assert.deepEqual(created, ['纪录片', '纪录片·1']);
+  await assert.rejects(catalog.resolve('纪录片'), (err) => err.kind === 'limit');
+  assert.deepEqual(created, ['纪录片']);
 });
 
 test('类别归一化后命中现有收藏夹', async () => {
@@ -105,4 +108,27 @@ test('本地计数递增后触发容量切换', async () => {
   const target = await catalog.resolve('编程');
   assert.equal(target.title, '编程·1');
   assert.deepEqual(created, ['编程·1']);
+});
+
+test('触达收藏夹总数上限后不再尝试建夹，现有夹仍可复用', async () => {
+  const { catalog, created } = setup({
+    folders: [{ title: '编程', media_count: 2 }],
+    limitFor: ['纪录片'],
+  });
+  await catalog.refresh();
+  await assert.rejects(catalog.resolve('纪录片'), (err) => err.kind === 'limit');
+  const reused = await catalog.resolve('编程');
+  assert.equal(reused.title, '编程');
+  assert.equal(reused.created, false);
+  await assert.rejects(catalog.resolve('音乐'), (err) => err.kind === 'limit');
+  assert.deepEqual(created, ['纪录片']);
+});
+
+test('建夹失败映射为 create-failed 并带上页面错误', async () => {
+  const { catalog } = setup({ folders: [], failFor: ['纪录片'] });
+  await catalog.refresh();
+  await assert.rejects(
+    catalog.resolve('纪录片'),
+    (err) => err.kind === 'create-failed' && /未找到新建收藏夹入口/.test(err.message),
+  );
 });

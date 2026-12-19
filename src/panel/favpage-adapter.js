@@ -306,10 +306,17 @@ export function createChromeFavlistPage({
       }
     }
 
-    if (isLimitError(errorText)) return 'limit';
-    if (isDuplicateError(errorText)) return 'exists';
-    if (!alive) return 'unknown';
-    return 'created';
+    if (isLimitError(errorText)) {
+      throw new FavPageError('limit', `新建收藏夹「${title}」触发自建数量上限`);
+    }
+    if (isDuplicateError(errorText)) return { created: false };
+    if (!alive) {
+      throw new FavPageError('create-failed', `新建收藏夹「${title}」未确认成功（页面无响应）`);
+    }
+    if (errorText) {
+      throw new FavPageError('create-failed', `新建收藏夹「${title}」失败：${errorText}`);
+    }
+    return { created: true };
   }
 
   return { open, snapshot, nextPage, move, createFolder };
