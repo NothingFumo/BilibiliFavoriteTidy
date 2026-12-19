@@ -1,121 +1,87 @@
 import { startTidyRun } from './start-tidy.js';
+import { createPanelModel, formatDuration } from './panel-model.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { run: null, paused: false };
+const model = createPanelModel();
+let runHandle = null;
+let renderedLogs = 0;
 
-function logLine(text, cls = 'log-info') {
-  const box = $('log');
-  const line = document.createElement('div');
-  line.className = `log-line ${cls}`;
-  line.textContent = text;
-  box.append(line);
-  box.scrollTop = box.scrollHeight;
+function renderView() {
+  const { view } = model.getState();
+  $('view-select').hidden = view !== 'select';
+  $('view-plan').hidden = view !== 'report';
+  $('scan').hidden = view !== 'select';
 }
 
-function setStatus(text) {
-  $('status').textContent = text ?? '';
-}
-
-function fmtDur(ms) {
-  if (!Number.isFinite(ms)) return '—';
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  return seconds >= 60
-    ? `${Math.floor(seconds / 60)}分${seconds % 60}秒`
-    : `${seconds}秒`;
-}
-
-function selectedFolder() {
-  const radio = document.querySelector('#folders input:checked');
-  if (!radio) return null;
-  const row = radio.closest('.folder');
-  return {
-    id: Number(radio.value),
-    title: row?.querySelector('span')?.textContent.trim() ?? '',
-    count: Number(row?.querySelector('.folder-count')?.dataset.count) || 0,
-  };
-}
-
-function refreshButtons() {
-  $('scan').disabled = !selectedFolder() || Boolean(state.run);
-}
-
-async function loadFolders() {
-  $('folders').textContent = '加载收藏夹中…';
-  try {
-    const response = await chrome.runtime.sendMessage({ type: 'listFolders' });
-    if (!response?.ok) throw new Error(response?.error ?? '加载收藏夹失败');
-    renderFolders(response.folders ?? []);
-  } catch (err) {
-    $('folders').textContent = `加载收藏夹失败：${err.message}`;
-    $('scan').disabled = true;
-  }
-}
-
-function renderFolders(folders) {
+function renderFolders() {
   const box = $('folders');
+  const { folders, selectedId, foldersError } = model.getState();
+  if (foldersError) {
+    box.textContent = foldersError;
+    return;
+  }
+
   box.textContent = '';
   for (const folder of folders) {
     const row = document.createElement('label');
     row.className = 'folder';
-    row.dataset.folderId = folder.id;
+    if (folder.id != null) row.dataset.folderId = folder.id;
 
     const radio = document.createElement('input');
     radio.type = 'radio';
     radio.name = 'source-folder';
-    radio.value = String(folder.id);
-    radio.addEventListener('change', refreshButtons);
+    radio.value = folder.id == null ? '' : String(folder.id);
+    radio.checked = folder.id != null && folder.id === selectedId;
+    radio.disabled = folder.id == null;
+    radio.addEventListener('change', () => {
+      model.selectSource(Number(radio.value));
+      renderControls();
+    });
 
     const label = document.createElement('span');
-    label.textContent = `${folder.title} `;
+    label.textContent = folder.created ? `${folder.title}（本轮新建）` : `${folder.title} `;
 
     const count = document.createElement('b');
     count.className = 'folder-count';
-    count.dataset.count = folder.media_count ?? 0;
-    count.textContent = `(${folder.media_count ?? 0})`;
+    count.dataset.count = folder.count;
+    count.textContent = `(${folder.count})`;
 
     row.append(radio, label, count);
     box.append(row);
   }
-  refreshButtons();
 }
 
-function adjustCounts(sourceId, targetTitle) {
-  for (const row of document.querySelectorAll('#folders .folder')) {
-    const id = Number(row.dataset.folderId);
-    const title = row.querySelector('span')?.textContent.trim();
-    const count = row.querySelector('.folder-count');
-    if (!count) continue;
-    const current = Number(count.dataset.count) || 0;
-    if (id === sourceId) {
-      count.dataset.count = Math.max(0, current - 1);
-      count.textContent = `(${count.dataset.count})`;
-    } else if (targetTitle && title === targetTitle) {
-      count.dataset.count = current + 1;
-      count.textContent = `(${count.dataset.count})`;
-    }
+function renderLogs() {
+  const box = $('log');
+  const { logs } = model.getState();
+  if (logs.length < renderedLogs) {
+    box.textContent = '';
+    renderedLogs = 0;
   }
+  for (let index = renderedLogs; index < logs.length; index += 1) {
+    const line = document.createElement('div');
+    line.className = `log-line log-${logs[index].level}`;
+    line.textContent = logs[index].text;
+    box.append(line);
+  }
+  renderedLogs = logs.length;
+  box.scrollTop = box.scrollHeight;
 }
 
-function showView(name) {
-  $('view-select').hidden = name !== 'select';
-  $('view-plan').hidden = name !== 'report';
-  $('scan').hidden = name !== 'select';
-  if (name === 'select') refreshButtons();
-}
-
-function renderReport(result) {
-  showView('report');
+function renderReport() {
+  const { report } = model.getState();
   const list = $('result-list');
   list.textContent = '';
+  if (!report) return;
 
-  if (result.entries.length === 0) {
+  if (report.entries.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'card';
     empty.textContent = '本轮没有可移动的条目（全部留原地或失败）';
     list.append(empty);
   }
 
-  for (const entry of result.entries) {
+  for (const entry of report.entries) {
     const card = document.createElement('div');
     card.className = 'card' + (entry.outcome === 'failed' ? ' low' : '');
 
@@ -147,49 +113,77 @@ function renderReport(result) {
     card.append(row);
     list.append(card);
   }
+}
 
-  const elapsed = fmtDur(result.elapsedMs);
-  const total = result.entries.length;
-  if (result.status === 'aborted') {
-    setStatus(`已中止：处理 ${total} 条，耗时 ${elapsed}`);
-  } else if (result.status === 'interrupted') {
-    setStatus(`已中断：处理 ${total} 条，耗时 ${elapsed}${result.error ? `（${result.error}）` : ''}`);
-  } else {
-    setStatus(
-      `完成：移动 ${result.counts.moved} / 失败 ${result.counts.failed} / 留原地 ${result.counts.skipped} · 共 ${total} 条 · 耗时 ${elapsed}`,
-    );
-  }
+function renderControls() {
+  const state = model.getState();
+  $('scan').disabled = !model.canStart();
+  $('pause').hidden = !state.run.active;
+  $('stop').hidden = !state.run.active;
+  $('stop').disabled = !state.run.active || state.run.stopRequested;
+  $('pause').textContent = state.run.paused ? '继续' : '暂停';
+  $('status').textContent = state.statusText ?? '';
+  $('progress').textContent = state.progress
+    ? `已处理${state.progress.done}条耗时${formatDuration(state.progress.elapsedMs)}`
+    : '';
+}
+
+function renderAll() {
+  renderView();
+  renderFolders();
+  renderLogs();
+  renderReport();
+  renderControls();
 }
 
 function handleEvent(event) {
-  if (event.type === 'log') {
-    logLine(event.text, `log-${event.level}`);
-  } else if (event.type === 'progress') {
-    $('progress').textContent = `已处理${event.done}条耗时${fmtDur(event.elapsedMs)}`;
+  model.applyEvent(event);
+  renderLogs();
+  renderControls();
+}
+
+function clearLog() {
+  model.clearLog();
+  renderLogs();
+}
+
+async function loadFolders() {
+  $('folders').textContent = '加载收藏夹中…';
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'listFolders' });
+    if (!response?.ok) throw new Error(response?.error ?? '加载收藏夹失败');
+    model.loadFolders(response.folders ?? []);
+    renderAll();
+  } catch (err) {
+    model.setFoldersError(`加载收藏夹失败：${err.message}`);
+    renderAll();
   }
 }
 
 $('pause').addEventListener('click', () => {
-  if (!state.run) return;
-  state.paused = !state.paused;
-  if (state.paused) state.run.pause();
-  else state.run.resume();
-  $('pause').textContent = state.paused ? '继续' : '暂停';
-  logLine(state.paused ? '⏸ 已暂停（点「继续」恢复）' : '▶ 继续');
+  if (!model.getState().run.active) return;
+  const paused = model.togglePause();
+  if (runHandle) {
+    if (paused) runHandle.pause();
+    else runHandle.resume();
+  }
+  renderLogs();
+  renderControls();
 });
 
 $('stop').addEventListener('click', () => {
-  if (!state.run) return;
-  state.run.abort();
-  $('stop').disabled = true;
-  logLine('■ 请求中止…', 'log-fail');
+  if (!model.requestStop()) return;
+  runHandle?.abort();
+  renderLogs();
+  renderControls();
 });
 
-$('log-clear').addEventListener('click', () => {
-  $('log').textContent = '';
-});
+$('log-clear').addEventListener('click', clearLog);
 
-$('back').addEventListener('click', () => showView('select'));
+$('back').addEventListener('click', () => {
+  model.goSelect();
+  renderAll();
+});
 
 $('settings').addEventListener('click', () => {
   $('settings-overlay').classList.add('open');
@@ -204,30 +198,14 @@ $('reload').addEventListener('click', loadFolders);
 $('custom-prompt-save').addEventListener('click', async () => {
   const text = $('custom-prompt').value.trim();
   await chrome.storage.local.set({ customPrompt: text });
-  logLine(text ? '✓ 自定义提示词已保存' : '✓ 自定义提示词已清空', 'log-ok');
+  model.addLog('ok', text ? '✓ 自定义提示词已保存' : '✓ 自定义提示词已清空');
+  renderLogs();
 });
 
-(async () => {
-  try {
-    const { customPrompt } = await chrome.storage.local.get('customPrompt');
-    if (customPrompt) $('custom-prompt').value = customPrompt;
-  } catch {
-    // 首次无值
-  }
-})();
-
 $('scan').addEventListener('click', async () => {
-  const source = selectedFolder();
-  if (!source || state.run) return;
-
-  clearLog();
-  setStatus(`开始整理「${source.title}」…`);
-  $('pause').hidden = false;
-  $('stop').hidden = false;
-  $('stop').disabled = false;
-  $('pause').textContent = '暂停';
-  $('scan').disabled = true;
-  state.paused = false;
+  const source = model.getSource();
+  if (!source || !model.beginRun()) return;
+  renderAll();
 
   let handle;
   try {
@@ -237,37 +215,37 @@ $('scan').addEventListener('click', async () => {
       onEvent: handleEvent,
     });
   } catch (err) {
-    setStatus(`失败：${err.message}`);
-    logLine(`✗ ${err.message}`, 'log-fail');
-    $('pause').hidden = true;
-    $('stop').hidden = true;
-    refreshButtons();
+    model.failRun(err.message);
+    renderAll();
     return;
   }
 
-  state.run = handle;
+  runHandle = handle;
+  renderControls();
 
   try {
     const result = await handle.done;
-    for (const entry of result.entries) {
-      if (entry.outcome === 'moved') adjustCounts(source.id, entry.target);
-    }
-    renderReport(result);
+    model.applyReport(result);
   } catch (err) {
-    setStatus(`失败：${err.message}`);
-    logLine(`✗ ${err.message}`, 'log-fail');
+    model.failRun(err.message);
   } finally {
-    state.run = null;
-    state.paused = false;
-    $('pause').hidden = true;
-    $('stop').hidden = true;
-    $('progress').textContent = '';
-    refreshButtons();
+    runHandle = null;
+    renderAll();
   }
 });
 
-function clearLog() {
-  $('log').textContent = '';
-}
+$('log').textContent = '';
+model.addLog('info', '等待操作…');
+renderLogs();
+renderControls();
+
+(async () => {
+  try {
+    const { customPrompt } = await chrome.storage.local.get('customPrompt');
+    if (customPrompt) $('custom-prompt').value = customPrompt;
+  } catch {
+    // 首次无值
+  }
+})();
 
 loadFolders();

@@ -41,6 +41,12 @@ test('模型判定被移动到现有收藏夹', async () => {
     ['move', 'BV1', '音乐'],
     ['move', 'BV2', '音乐'],
   ]);
+  assert.deepEqual(result.folderMoves, {
+    sourceId: 1,
+    sourceTitle: '源夹',
+    movedOut: 2,
+    targets: { 音乐: 2 },
+  });
 });
 
 test('新类别自动建夹后移动', async () => {

@@ -55,11 +55,16 @@ export function createTidyRunner({
     const createdFolders = [];
     const warnings = [];
     const seen = new Set();
+    const movedByTarget = {};
     let folderLimitWarned = false;
 
     function record(entry, outcome, extra = {}) {
-      if (outcome === 'moved') counts.moved += 1;
-      else if (outcome === 'skipped') counts.skipped += 1;
+      if (outcome === 'moved') {
+        counts.moved += 1;
+        if (extra.target) {
+          movedByTarget[extra.target] = (movedByTarget[extra.target] ?? 0) + 1;
+        }
+      } else if (outcome === 'skipped') counts.skipped += 1;
       else counts.failed += 1;
       counts.seen = outcomes.length + 1;
 
@@ -74,7 +79,6 @@ export function createTidyRunner({
         error: extra.error,
       };
       outcomes.push(item);
-      emit({ type: 'result', item });
       emit({
         type: 'progress',
         done: counts.moved + counts.skipped + counts.failed,
@@ -87,6 +91,12 @@ export function createTidyRunner({
         status,
         source,
         counts: { ...counts, seen: outcomes.length },
+        folderMoves: {
+          sourceId: source?.id ?? null,
+          sourceTitle: source?.title ?? '',
+          movedOut: counts.moved,
+          targets: { ...movedByTarget },
+        },
         entries: outcomes,
         foldersCreated: [...createdFolders],
         elapsedMs: Math.max(0, now() - startedAt - pausedMs),
