@@ -92,10 +92,10 @@ export function createClassifier({ transport, loadConfig, enrichEntries }) {
     }
   }
 
-  async function classify(entries, titles, { customPrompt = '', signal } = {}) {
+  async function classify(entries, titles, { customPrompt = '', signal, onWarning } = {}) {
     if (!Array.isArray(entries) || entries.length === 0) return [];
     const config = await loadConfig();
-    const enriched = await enrichEntries(entries);
+    const enriched = await enrichEntries(entries, { onWarning });
     return classifyAligned(enriched, titles, config, customPrompt, signal);
   }
 

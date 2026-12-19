@@ -19,7 +19,10 @@ async function readFolders() {
 async function classify(entries, titles, { customPrompt } = {}) {
   const response = await send({ type: 'classify', entries, titles, customPrompt });
   if (!response?.ok) throw new Error(response?.error ?? '分类失败');
-  return response.verdicts;
+  return {
+    verdicts: response.verdicts ?? [],
+    warnings: Array.isArray(response.warnings) ? response.warnings : [],
+  };
 }
 
 function createRunner({ onEvent }) {

@@ -57,10 +57,10 @@ const handlers = {
   },
   classify: async (msg) => {
     const titles = Array.isArray(msg.titles) ? msg.titles : [];
-    const verdicts = await verdictService.classify(msg.entries, titles, {
+    const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
       customPrompt: msg.customPrompt,
     });
-    return { ok: true, verdicts };
+    return { ok: true, verdicts, warnings };
   },
   ensureTidyHost: async () => {
     await ensureTidyHost();

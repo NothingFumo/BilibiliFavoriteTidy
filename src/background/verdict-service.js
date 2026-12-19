@@ -2,8 +2,10 @@
 // interface 只暴露 classify；缓存读取/写入、归一化与来源标记收在内部。
 
 export function createVerdictService({ store, classifier }) {
-  async function classify(entries, titles, { customPrompt = '' } = {}) {
-    if (!Array.isArray(entries) || entries.length === 0) return [];
+  async function classify(entries, titles, { customPrompt = '', onWarning } = {}) {
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return { verdicts: [], warnings: [] };
+    }
 
     const hits = await store.lookup(
       entries.map((entry) => entry?.bvid ?? null),
@@ -11,6 +13,7 @@ export function createVerdictService({ store, classifier }) {
     );
     const verdicts = new Array(entries.length);
     const misses = [];
+    const warnings = [];
 
     entries.forEach((entry, index) => {
       const hit = hits[index];
@@ -28,7 +31,13 @@ export function createVerdictService({ store, classifier }) {
       const fresh = await classifier.classify(
         misses.map(({ entry }) => entry),
         titles,
-        { customPrompt },
+        {
+          customPrompt,
+          onWarning: (warning) => {
+            warnings.push(warning);
+            onWarning?.(warning);
+          },
+        },
       );
       misses.forEach(({ index }, offset) => {
         verdicts[index] = fresh[offset] ?? { category: null, reason: '' };
@@ -36,7 +45,7 @@ export function createVerdictService({ store, classifier }) {
       await store.record(misses.map(({ entry }) => entry), fresh, titles);
     }
 
-    return verdicts;
+    return { verdicts, warnings };
   }
 
   return { classify };

@@ -35,35 +35,49 @@ export async function readAccount() {
   return { mid: nav.mid, folders: data.list ?? [] };
 }
 
-async function enrichOne(entry, cookies) {
+async function enrichOne(entry, cookies, onWarning) {
   const result = { ...entry, complete: false };
   if (!entry?.bvid || !String(entry.bvid).startsWith('BV')) return result;
 
   let viewOk = false;
   let tagsOk = false;
   try {
-    const view = await call(`${API}/x/web-interface/view?bvid=${entry.bvid}`, { cookies });
+    const view = await withBackoff(() =>
+      call(`${API}/x/web-interface/view?bvid=${entry.bvid}`, { cookies }),
+    );
     result.tname = view.tname ?? '';
     result.intro = view.desc ?? entry.intro ?? '';
     result.durationSeconds = view.duration ?? entry.durationSeconds ?? null;
     viewOk = true;
-  } catch {
-    // view 失败保留页面字段
+  } catch (err) {
+    onWarning?.({
+      code: 'enrich-view-failed',
+      bvid: entry.bvid,
+      title: entry.title,
+      message: `详情获取失败：${err?.message ?? err}`,
+    });
   }
   try {
-    const tags = await call(`${API}/x/tag/archive/tags?bvid=${entry.bvid}`, { cookies });
+    const tags = await withBackoff(() =>
+      call(`${API}/x/tag/archive/tags?bvid=${entry.bvid}`, { cookies }),
+    );
     result.tags = (Array.isArray(tags) ? tags : []).map((tag) => tag.tag_name).filter(Boolean);
     tagsOk = result.tags.length > 0;
-  } catch {
-    // tags 同上
+  } catch (err) {
+    onWarning?.({
+      code: 'enrich-tags-failed',
+      bvid: entry.bvid,
+      title: entry.title,
+      message: `标签获取失败：${err?.message ?? err}`,
+    });
   }
   result.complete = viewOk && tagsOk;
   return result;
 }
 
-// 与输入等长、同序；单条失败不抛，complete 为 false。
-export async function enrichEntries(entries) {
+// 与输入等长、同序；单条失败不抛，complete 为 false，并通过 onWarning 上报降级。
+export async function enrichEntries(entries, { onWarning } = {}) {
   if (!Array.isArray(entries) || entries.length === 0) return [];
   const cookies = await requireSession();
-  return Promise.all(entries.map((entry) => enrichOne(entry, cookies)));
+  return Promise.all(entries.map((entry) => enrichOne(entry, cookies, onWarning)));
 }

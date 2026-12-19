@@ -89,6 +89,26 @@ test('prompt 接收页面信号字段与秒制时长', async () => {
   assert.match(sentPrompt, /"时长秒":754/);
 });
 
+test('分类器把 enrichEntries 的降级告警透传给 onWarning', async () => {
+  const warnings = [];
+  const classifier = createClassifier({
+    transport: { complete: async () => ({ content: '{"category":"编程","reason":"x"}' }) },
+    loadConfig: async () => config,
+    enrichEntries: async (entries, { onWarning } = {}) => {
+      onWarning?.({ code: 'enrich-view-failed', title: 'A', message: '详情获取失败' });
+      return entries;
+    },
+  });
+  const verdicts = await classifier.classify(
+    [{ title: 'A', bvid: 'BV1' }],
+    ['编程'],
+    { onWarning: (warning) => warnings.push(warning) },
+  );
+  assert.deepEqual(verdicts, [{ category: '编程', reason: 'x' }]);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].code, 'enrich-view-failed');
+});
+
 test('分类器把用户补充规则追加到 prompt 末尾', async () => {
   let sentPrompt = '';
   const classifier = makeClassifier(async (_cfg, messages) => {

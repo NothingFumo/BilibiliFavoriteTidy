@@ -28,12 +28,18 @@ test('第二次分类命中缓存，不再调用分类器并标记来源', async
   const service = createVerdictService({ store, classifier });
 
   const first = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程']);
-  assert.deepEqual(first, [{ category: '编程', reason: '教程' }]);
+  assert.deepEqual(first, {
+    verdicts: [{ category: '编程', reason: '教程' }],
+    warnings: [],
+  });
   assert.equal(calls, 1);
 
   const second = await service.classify([{ bvid: 'BV1', title: 'A' }], ['编程']);
   assert.equal(calls, 1);
-  assert.deepEqual(second, [{ category: '编程', reason: '教程（缓存）' }]);
+  assert.deepEqual(second, {
+    verdicts: [{ category: '编程', reason: '教程（缓存）' }],
+    warnings: [],
+  });
 });
 
 test('只把未命中条目交给分类器，并按下标合并结果、记录新判定', async () => {
@@ -51,7 +57,12 @@ test('只把未命中条目交给分类器，并按下标合并结果、记录�
   };
   const classifier = {
     async classify(entries, titles, options) {
-      classified.push({ entries, titles, options });
+      classified.push({
+        entries,
+        titles,
+        customPrompt: options.customPrompt,
+        hasOnWarning: typeof options.onWarning === 'function',
+      });
       return [{ category: '编程', reason: '教程' }];
     },
   };
@@ -63,14 +74,16 @@ test('只把未命中条目交给分类器，并按下标合并结果、记录�
     { customPrompt: '优先按 UP 主' },
   );
 
-  assert.deepEqual(result, [
+  assert.deepEqual(result.verdicts, [
     { category: '音乐', reason: '同歌手（缓存）' },
     { category: '编程', reason: '教程' },
   ]);
+  assert.deepEqual(result.warnings, []);
   assert.deepEqual(classified, [{
     entries: [{ bvid: 'BV2' }],
     titles: ['音乐', '编程'],
-    options: { customPrompt: '优先按 UP 主' },
+    customPrompt: '优先按 UP 主',
+    hasOnWarning: true,
   }]);
   assert.deepEqual(recorded, [{
     entries: [{ bvid: 'BV2' }],
@@ -97,7 +110,8 @@ test('全部命中缓存时分类器不被调用', async () => {
   };
   const service = createVerdictService({ store, classifier });
   const result = await service.classify([{ bvid: 'BV1' }], ['音乐']);
-  assert.deepEqual(result, [{ category: '音乐', reason: '（缓存）' }]);
+  assert.deepEqual(result.verdicts, [{ category: '音乐', reason: '（缓存）' }]);
+  assert.deepEqual(result.warnings, []);
   assert.equal(calls, 0);
 });
 
@@ -121,7 +135,7 @@ test('分类器失败直接上抛且不写缓存', async () => {
   assert.equal(recorded, false);
 });
 
-test('空条目直接返回空数组', async () => {
+test('空条目直接返回空结果', async () => {
   let touched = false;
   const store = {
     async lookup() {
@@ -132,6 +146,30 @@ test('空条目直接返回空数组', async () => {
   };
   const classifier = { async classify() { touched = true; return []; } };
   const service = createVerdictService({ store, classifier });
-  assert.deepEqual(await service.classify([], ['音乐']), []);
+  assert.deepEqual(await service.classify([], ['音乐']), { verdicts: [], warnings: [] });
   assert.equal(touched, false);
+});
+
+test('分类器上报的详情降级告警进入返回值并透传给调用方', async () => {
+  const forwarded = [];
+  const store = {
+    async lookup() {
+      return [null];
+    },
+    async record() {},
+  };
+  const classifier = {
+    async classify(entries, _titles, { onWarning }) {
+      onWarning({ code: 'enrich-view-failed', bvid: 'BV1', message: '详情获取失败' });
+      return entries.map(() => ({ category: '编程', reason: 'x' }));
+    },
+  };
+  const service = createVerdictService({ store, classifier });
+  const result = await service.classify([{ bvid: 'BV1' }], ['编程'], {
+    onWarning: (warning) => forwarded.push(warning),
+  });
+  assert.deepEqual(result.warnings, [
+    { code: 'enrich-view-failed', bvid: 'BV1', message: '详情获取失败' },
+  ]);
+  assert.deepEqual(forwarded, result.warnings);
 });

@@ -110,7 +110,16 @@ export function createTidyRunner({
       let verdicts = [];
       try {
         const outcome = await classify(slice, catalog.titles(), { customPrompt });
-        verdicts = Array.isArray(outcome) ? outcome : outcome?.verdicts ?? [];
+        verdicts = outcome?.verdicts ?? [];
+        const classifyWarnings = Array.isArray(outcome?.warnings) ? outcome.warnings : [];
+        if (classifyWarnings.length > 0) {
+          warnings.push(...classifyWarnings);
+          emit({
+            type: 'log',
+            level: 'fail',
+            text: `⚠ ${classifyWarnings.length} 条详情获取失败，已使用页面信息分类`,
+          });
+        }
       } catch (err) {
         warnings.push({ code: 'classify-failed', message: String(err?.message ?? err) });
         verdicts = slice.map(() => ({

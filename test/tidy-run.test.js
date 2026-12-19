@@ -25,8 +25,17 @@ function setup({
     readFolders: async () => folders,
     createFolder: (title) => page.createFolder(title),
   });
-  const runner = createTidyRunner({ page, catalog, classify });
-  return { page, catalog, runner, folders };
+  const events = [];
+  const runner = createTidyRunner({
+    page,
+    catalog,
+    classify: async (entries, titles, options) => {
+      const result = await classify(entries, titles, options);
+      return Array.isArray(result) ? { verdicts: result, warnings: [] } : result;
+    },
+    onEvent: (event) => events.push(event),
+  });
+  return { page, catalog, runner, folders, events };
 }
 
 test('模型判定被移动到现有收藏夹', async () => {
@@ -152,6 +161,29 @@ test('打开收藏页失败时 done 拒绝', async () => {
   });
   const handle = runner.start({ source: { id: 1, title: '源夹' } });
   await assert.rejects(handle.done, /未找到收藏夹页面/);
+});
+
+test('详情降级告警写入报告并在整理日志提示', async () => {
+  const { runner, events } = setup({
+    pages: [[{ title: 'A', bvid: 'BV1', up: 'U1' }]],
+    folders: [{ title: '音乐', media_count: 0 }],
+    classify: async () => ({
+      verdicts: [{ category: '音乐', reason: '同歌手' }],
+      warnings: [{
+        code: 'enrich-view-failed',
+        bvid: 'BV1',
+        title: 'A',
+        message: '详情获取失败：risk control (http 412)',
+      }],
+    }),
+  });
+
+  const result = await runner.start({ source: { id: 1, title: '源夹' } }).done;
+
+  assert.equal(result.counts.moved, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings[0].code, 'enrich-view-failed');
+  assert.ok(events.some((event) => event.type === 'log' && /详情获取失败/.test(event.text)));
 });
 
 test('同页多条失效视频都参与分类并全部移入普通类别', async () => {
