@@ -240,13 +240,17 @@ export function createChromeFavlistPage({
     return Boolean(response?.ok);
   }
 
-  async function waitForKeyGone(key, timeoutMs) {
+  async function waitForMatchCountBelow(key, expectedMax, timeoutMs) {
     const deadline = now() + timeoutMs;
     while (now() < deadline) {
       await sleep(pollMs);
       try {
         const state = await snapshot();
-        if (!state.entries.some((entry) => entry.key === key)) return true;
+        const count = state.entries.reduce(
+          (total, entry) => total + (entry.key === key ? 1 : 0),
+          0,
+        );
+        if (count <= expectedMax) return true;
       } catch {
         // SPA 重渲染期间的瞬态失败继续轮询
       }
@@ -258,12 +262,14 @@ export function createChromeFavlistPage({
     for (let attempt = 0; attempt <= 2; attempt += 1) {
       if (attempt > 0) await sleep(attempt === 1 ? 2000 : 5000);
       const state = await snapshot();
-      const entry = state.entries.find((item) => item.key === key);
+      const entries = state.entries.filter((item) => item.key === key);
+      const entry = entries[0];
       if (!entry) return 'already-absent';
 
       let response;
       try {
         response = await send('FAV_CLICK_MOVE', {
+          bvid: entry.bvid ?? '',
           title: entry.title,
           up: entry.up ?? null,
           targetFolder: targetFolderTitle,
@@ -272,7 +278,7 @@ export function createChromeFavlistPage({
         continue;
       }
       if (!response?.ok) continue;
-      if (await waitForKeyGone(key, moveTimeoutMs)) return 'moved';
+      if (await waitForMatchCountBelow(key, entries.length - 1, moveTimeoutMs)) return 'moved';
     }
     return 'failed';
   }

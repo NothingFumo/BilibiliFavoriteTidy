@@ -1,6 +1,7 @@
 // 条目身份：同一轮整理内条目的稳定 key。
 // 有 bvid 时以 bvid 区分条目；无 bvid 时以「标题 + UP」兜底。
 // 会话内首次签发的 key 不因后续 bvid 出现而翻转；同名不同 BV 不折叠。
+// 同身份的多个无 bvid 失效条目视为可互换，调用方按匹配数量减少一次确认移动。
 
 export function createEntryIdentity() {
   const keyByIdentity = new Map();

@@ -8,7 +8,7 @@
 //   FAV_CLICK_SORT { label }                     -> { ok }
 //   FAV_CLICK_FOLDER { title }                   -> { ok, url }
 //   FAV_CLICK_CREATE { title }                   -> { ok, error? }
-//   FAV_CLICK_MOVE { title, up, targetFolder }   -> { ok, title }
+//   FAV_CLICK_MOVE { bvid, title, up, targetFolder } -> { ok, title }
 
 (() => {
   if (window.__bftInjected) return;
@@ -298,12 +298,13 @@
 
         if (msg.type === 'FAV_CLICK_MOVE') {
           const cards = getItemCards();
+          const hasBvid = typeof msg.bvid === 'string' && msg.bvid.startsWith('BV');
           const card =
-            cards.find(
-              (item) =>
-                cardTitle(item) === msg.title &&
-                (msg.up == null || cardMeta(item).up === msg.up),
-            ) ?? null;
+            cards.find((item) => {
+              const meta = cardMeta(item);
+              if (hasBvid) return meta.bvid === msg.bvid;
+              return cardTitle(item) === msg.title && (msg.up == null || meta.up === msg.up);
+            }) ?? null;
           if (!card) {
             sendResponse({ ok: false, error: `页面上找不到条目「${msg.title}」` });
             return;
