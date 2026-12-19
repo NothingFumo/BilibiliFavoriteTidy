@@ -1,5 +1,6 @@
 import { connectTidyHost } from './tidy-host.js';
 import { createPanelModel, formatDuration } from './panel-model.js';
+import { loadConfig, saveConfig } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
 const model = createPanelModel();
@@ -249,7 +250,7 @@ $('reload').addEventListener('click', loadFolders);
 
 $('custom-prompt-save').addEventListener('click', async () => {
   const text = $('custom-prompt').value.trim();
-  await chrome.storage.local.set({ customPrompt: text });
+  await saveConfig({ customPrompt: text });
   model.addLog('ok', text ? '✓ 自定义提示词已保存' : '✓ 自定义提示词已清空');
   renderLogs();
 });
@@ -278,7 +279,7 @@ renderControls();
 
 (async () => {
   try {
-    const { customPrompt } = await chrome.storage.local.get('customPrompt');
+    const { customPrompt } = await loadConfig();
     if (customPrompt) $('custom-prompt').value = customPrompt;
   } catch {
     // 首次无值
