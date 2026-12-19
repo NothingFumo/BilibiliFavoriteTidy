@@ -13,12 +13,15 @@ const config = {
 };
 
 function makeClassifier(complete, overrides = {}) {
-  return createClassifier({
+  const classifier = createClassifier({
     transport: { complete },
-    loadConfig: async () => config,
     enrichEntries: async (entries) => entries,
     ...overrides,
   });
+  return {
+    classify: (entries, titles, options = {}) =>
+      classifier.classify(entries, titles, { config, ...options }),
+  };
 }
 
 test('单条响应优先按对象解析并归一化类别', () => {
@@ -100,13 +103,13 @@ test('分类 signal 透传给 enrichEntries 与传输层', async () => {
         return { content: '{"category":"编程","reason":"x"}' };
       },
     },
-    loadConfig: async () => config,
     enrichEntries: async (entries, { signal } = {}) => {
       enrichSignal = signal;
       return entries;
     },
   });
   await classifier.classify([{ title: 'A', bvid: 'BV1' }], ['编程'], {
+    config,
     signal: controller.signal,
   });
   assert.equal(enrichSignal, controller.signal);
@@ -117,7 +120,6 @@ test('分类器把 enrichEntries 的降级告警透传给 onWarning', async () =
   const warnings = [];
   const classifier = createClassifier({
     transport: { complete: async () => ({ content: '{"category":"编程","reason":"x"}' }) },
-    loadConfig: async () => config,
     enrichEntries: async (entries, { onWarning } = {}) => {
       onWarning?.({ code: 'enrich-view-failed', title: 'A', message: '详情获取失败' });
       return entries;
@@ -126,7 +128,7 @@ test('分类器把 enrichEntries 的降级告警透传给 onWarning', async () =
   const verdicts = await classifier.classify(
     [{ title: 'A', bvid: 'BV1' }],
     ['编程'],
-    { onWarning: (warning) => warnings.push(warning) },
+    { config, onWarning: (warning) => warnings.push(warning) },
   );
   assert.deepEqual(verdicts, [{ category: '编程', reason: 'x' }]);
   assert.equal(warnings.length, 1);

@@ -7,20 +7,20 @@ import { loadConfig } from '../shared/config.js';
 import { createLlmTransport } from '../shared/llm-transport.js';
 import { createVerdictStore } from '../shared/verdict-store.js';
 import { resolveCategory } from '../shared/categories.js';
-import { createVerdictService, verdictFingerprint } from './verdict-service.js';
+import { createVerdictService } from './verdict-service.js';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
   .catch((err) => console.error('setPanelBehavior failed:', err));
 
 const transport = createLlmTransport();
-const classifier = createClassifier({ transport, loadConfig, enrichEntries });
+const classifier = createClassifier({ transport, enrichEntries });
 const verdictStore = createVerdictStore({
   storage: chrome.storage.local,
   resolveCategory,
   warn: (message) => console.warn(message),
 });
-const verdictService = createVerdictService({ store: verdictStore, classifier });
+const verdictService = createVerdictService({ store: verdictStore, classifier, loadConfig });
 
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
 const TABS_METHODS = new Set(['query', 'sendMessage', 'get', 'update', 'executeScript']);
@@ -62,11 +62,8 @@ const handlers = {
     const controller = new AbortController();
     if (requestId) classifyControllers.set(requestId, controller);
     try {
-      const config = await loadConfig();
-      const fingerprint = verdictFingerprint(config, msg.customPrompt ?? '');
       const { verdicts, warnings } = await verdictService.classify(msg.entries, titles, {
         customPrompt: msg.customPrompt,
-        fingerprint,
         signal: controller.signal,
       });
       return { ok: true, verdicts, warnings };

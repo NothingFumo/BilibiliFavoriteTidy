@@ -61,7 +61,7 @@ function buildPrompt(entries, titles, miscFolderName, miscEnabled) {
   ].join('\n');
 }
 
-export function createClassifier({ transport, loadConfig, enrichEntries }) {
+export function createClassifier({ transport, enrichEntries }) {
   async function classifyOnce(entries, titles, config, customPrompt, signal) {
     const prompt =
       buildPrompt(entries, titles, config.miscFolderName, config.miscFolderEnabled) +
@@ -92,9 +92,8 @@ export function createClassifier({ transport, loadConfig, enrichEntries }) {
     }
   }
 
-  async function classify(entries, titles, { customPrompt = '', signal, onWarning } = {}) {
+  async function classify(entries, titles, { config, customPrompt = '', signal, onWarning } = {}) {
     if (!Array.isArray(entries) || entries.length === 0) return [];
-    const config = await loadConfig();
     const enriched = await enrichEntries(entries, { onWarning, signal });
     return classifyAligned(enriched, titles, config, customPrompt, signal);
   }

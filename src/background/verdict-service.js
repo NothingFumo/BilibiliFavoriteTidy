@@ -15,19 +15,23 @@ export function verdictFingerprint(config = {}, customPrompt = '') {
     String(config.llmBaseUrl ?? ''),
     String(config.llmModel ?? ''),
     hashText(String(customPrompt ?? '')),
+    config.miscFolderEnabled ? 'misc:1' : 'misc:0',
+    String(config.miscFolderName ?? ''),
   ].join('|');
 }
 
-export function createVerdictService({ store, classifier }) {
+export function createVerdictService({ store, classifier, loadConfig }) {
   async function classify(
     entries,
     titles,
-    { customPrompt = '', fingerprint = '', signal, onWarning } = {},
+    { customPrompt = '', signal, onWarning } = {},
   ) {
     if (!Array.isArray(entries) || entries.length === 0) {
       return { verdicts: [], warnings: [] };
     }
 
+    const config = await loadConfig();
+    const fingerprint = verdictFingerprint(config, customPrompt);
     const hits = await store.lookup(
       entries.map((entry) => entry?.bvid ?? null),
       titles,
@@ -54,6 +58,7 @@ export function createVerdictService({ store, classifier }) {
         misses.map(({ entry }) => entry),
         titles,
         {
+          config,
           customPrompt,
           signal,
           onWarning: (warning) => {
